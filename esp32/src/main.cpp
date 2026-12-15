@@ -28,7 +28,7 @@
 #include "config.example.h"
 #endif
 
-static const char *FW_VERSION = "1.2.3";
+static const char *FW_VERSION = "1.2.4";
 
 // ---------- Board-Pins ----------
 #if HELTEC_V3
@@ -80,7 +80,8 @@ void initOled() {
     if (c.sda == 17 && !HELTEC_V3) continue;   // Pins 17/18 gibt es nur am S3 sinnvoll
     if (probeOled(c, addr)) { use = c; break; }
   }
-  oledPtr = new U8G2_SSD1306_128X64_NONAME_F_HW_I2C(U8G2_R0, use.rst < 0 ? U8X8_PIN_NONE : use.rst, use.scl, use.sda);
+  // Software-I2C: steuert die Pins direkt, unabhaengig vom I2C-Treiber des ESP32-Cores
+  oledPtr = new U8G2_SSD1306_128X64_NONAME_F_SW_I2C(U8G2_R0, use.scl, use.sda, use.rst < 0 ? U8X8_PIN_NONE : use.rst);
   oled.setI2CAddress(addr * 2);
 }
 Preferences prefs;
@@ -562,7 +563,15 @@ void setup() {
   pinMode(PRG_PIN, INPUT_PULLUP);
   if (EXTERNAL_BUTTON_PIN >= 0) pinMode(EXTERNAL_BUTTON_PIN, INPUT_PULLUP);
 
-  oled.begin();
+  bool ok = oled.begin();
+  oled.setPowerSave(0);
+  oled.setContrast(255);
+  Serial.printf("OLED begin: %s\n", ok ? "ok" : "Fehler");
+  // Test: Display 1 s komplett hell
+  oled.clearBuffer();
+  oled.drawBox(0, 0, 128, 64);
+  oled.sendBuffer();
+  delay(1000);
   oled.enableUTF8Print();
   setStatus(String("Einkaufsliste v") + FW_VERSION);
 
