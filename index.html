@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Einkaufsliste</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;600&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff8e6,#1d1a12);--card:light-dark(#ffffff,#2a2619);--ink:light-dark(#1d1a12,#fff8e6);--mute:light-dark(#6f6650,#b9ad8e);--line:light-dark(#eadfc4,#3d3724);--acc:#f2b705;--acc-ink:#1d1a12;--ok:#2f8f4e;--bad:#c4402f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1{font:600 clamp(32px,6vw,48px)/1.05 "Inter Tight",Inter,sans-serif;margin:0}
+button,input{font:inherit}
+button{min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 16px;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button:disabled{opacity:.5;cursor:default}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--acc);color:var(--acc-ink)}
+header .in{max-width:1100px;margin:0 auto;padding:28px 20px 22px;display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between}
+header p{margin:6px 0 0;font-size:15px}
+#conn{background:var(--acc-ink);color:#fff8e6;border:0;font-weight:600}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#888;margin-right:8px;vertical-align:middle}
+.dot.on{background:#5fd47f}
+</style>
+<header><div class="in">
+  <div><h1>Einkaufsliste</h1><p>Schreiben, abhaken, per Knopfdruck auf den X5 drucken.</p></div>
+  <div class="hbtn">
+    <button id="syncBtn"><span class="dot" id="sdot"></span><span id="syncTxt">Sync einrichten</span></button>
+    <button id="conn"><span class="dot" id="dot"></span><span id="connTxt">Drucker verbinden</span></button>
+  </div>
+</div></header>
+
+<style>
+.hbtn{display:flex;flex-wrap:wrap;gap:8px}
+#syncBtn{background:transparent;border:2px solid var(--acc-ink);color:var(--acc-ink);font-weight:600}
+.dot.warn{background:#e0762b}
+dialog{border:0;border-radius:18px;padding:0;max-width:520px;width:calc(100% - 32px);background:var(--card);color:var(--ink);box-shadow:0 20px 60px rgba(0,0,0,.35)}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+dialog .in{padding:24px}
+dialog h2{font:600 26px/1.1 "Inter Tight",Inter,sans-serif;margin:0 0 10px}
+dialog ol{padding-left:20px;margin:8px 0 16px;font-size:15px}
+dialog li{margin:4px 0}
+dialog a{color:inherit}
+#tok{width:100%;margin:4px 0 6px}
+dialog .row{justify-content:flex-end}
+#sMsg{font-size:14px;min-height:1.5em;color:var(--mute)}
+#sMsg.err{color:var(--bad)}
+.save{background:var(--ink);color:var(--bg);border:0;font-weight:600}
+</style>
+<dialog id="dlg"><div class="in">
+  <h2>Liste auf allen Geräten</h2>
+  <p>Die Liste wird in einem nicht öffentlichen GitHub-Gist gespeichert. Dafür braucht jedes Gerät einmalig einen Zugangsschlüssel (Token):</p>
+  <ol>
+    <li>Auf <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">github.com → Fine-grained token</a> einen Token anlegen.</li>
+    <li>Repository access: <b>Public repositories</b>. Unter Account permissions nur <b>Gists: Read and write</b> setzen.</li>
+    <li>Token kopieren und hier einfügen. Auf dem iPhone denselben Token eingeben.</li>
+  </ol>
+  <input type="password" id="tok" placeholder="github_pat_…" autocomplete="off" aria-label="GitHub-Token">
+  <p id="sMsg"></p>
+  <div class="row">
+    <button id="sOff" type="button">Sync ausschalten</button>
+    <button id="sCancel" type="button">Abbrechen</button>
+    <button id="sSave" type="button" class="save">Verbinden</button>
+  </div>
+</div></dialog>
+
+<style>
+main{max-width:1100px;margin:0 auto;padding:24px 20px 48px;display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:28px;align-items:start}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
+form{display:flex;gap:8px}
+#qty{width:72px;text-align:center}
+input[type=text],input[type=number]{min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 14px;font-size:16px}
+#item{flex:1}
+#add{background:var(--ink);color:var(--bg);border:0;font-weight:600}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 18px}
+.chips button{min-height:36px;border-radius:999px;padding:0 14px;font-size:14px}
+ul{list-style:none;margin:0;padding:0;background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+li{display:flex;align-items:center;gap:12px;padding:6px 8px 6px 14px;border-top:1px solid var(--line)}
+li:first-child{border-top:0}
+li input[type=checkbox]{width:22px;height:22px;accent-color:var(--ok);flex:none}
+li .t{flex:1;overflow-wrap:anywhere}
+li.done .t{text-decoration:line-through;color:var(--mute)}
+li .q{color:var(--mute);font-variant-numeric:tabular-nums;flex:none}
+li .x{border:0;background:none;color:var(--mute);min-width:44px;padding:0;font-size:20px}
+.empty{padding:28px;text-align:center;color:var(--mute)}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.row button{font-size:14px}
+</style>
+<main>
+<section>
+  <form id="f" autocomplete="off">
+    <input type="number" id="qty" min="1" value="1" aria-label="Menge">
+    <input type="text" id="item" placeholder="z. B. Milch" aria-label="Artikel" required>
+    <button id="add">Hinzufügen</button>
+  </form>
+  <div class="chips" id="chips"></div>
+  <ul id="list"></ul>
+  <div class="row">
+    <button id="clrDone">Erledigte löschen</button>
+    <button id="clrAll">Liste leeren</button>
+    <button id="undo" disabled>Rückgängig</button>
+  </div>
+</section>
+
+<style>
+aside{position:sticky;top:20px}
+.paper{background:#fff;border-radius:6px;padding:14px 0;box-shadow:0 10px 30px rgba(0,0,0,.18);display:flex;justify-content:center;max-height:62vh;overflow:auto}
+.paper canvas{width:100%;max-width:384px;image-rendering:pixelated;display:block}
+.opts{display:grid;gap:10px;margin:16px 0}
+.opts label{display:flex;align-items:center;gap:10px;font-size:15px}
+.opts input[type=range]{flex:1;accent-color:var(--acc)}
+#print{width:100%;min-height:56px;background:var(--acc);color:var(--acc-ink);border:0;font-weight:600;font-size:18px}
+#status{margin:10px 0 0;font-size:14px;color:var(--mute);min-height:1.5em}
+#status.err{color:var(--bad)}
+.bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:8px}
+.bar i{display:block;height:100%;width:0;background:var(--acc)}
+.hint{font-size:13px;color:var(--mute);margin-top:14px}
+</style>
+<aside>
+  <div class="paper"><canvas id="cv" width="384" height="200" aria-label="Druckvorschau"></canvas></div>
+  <div class="opts">
+    <label><input type="checkbox" id="onlyOpen" checked> Nur offene Artikel drucken</label>
+    <label>Schwärze <input type="range" id="energy" min="1" max="12" value="5"></label>
+    <label title="Pause pro Pixelzeile. Höher = langsamer, aber sicherer">Sendetempo <input type="range" id="speed" min="5" max="40" value="20" style="direction:rtl"></label>
+  </div>
+  <button id="print" disabled>Drucken</button>
+  <div class="bar"><i id="prog"></i></div>
+  <p id="status"></p>
+  <p class="hint">Drucken geht in Chrome oder Edge am Mac/PC und auf dem iPhone im Browser Bluefy (Web Bluetooth). Funprint und andere Apps vorher schließen.</p>
+</aside>
+</main>
+
+<script>
+{
+const W=384, SVC_ADV=0xaf30, SVC=0xae30, CH_W=0xae01, CH_N=0xae02;
+const $=id=>document.getElementById(id);
+const KEY='einkaufsliste.v1', KEY_TOK='einkaufsliste.token', KEY_GIST='einkaufsliste.gist';
+const GIST_DESC='einkaufsliste-x5 (Daten der Einkaufslisten-App)', GIST_FILE='einkaufsliste.json';
+let items=[], undoStack=null, chr=null, dev=null, paused=false, busy=false;
+const ls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){}}};
+const now=()=>Date.now();
+const newId=()=>now().toString(36)+Math.random().toString(36).slice(2,7);
+try{items=JSON.parse(ls.get(KEY))||[]}catch(e){}
+// aeltere Eintraege (ohne Zeitstempel) anpassen
+items=items.map(i=>({id:String(i.id),t:i.t,q:i.q,d:!!i.d,u:i.u||1,del:!!i.del,...(i.s?{s:true}:{})}));
+if(!items.length&&!ls.get(KEY)) items=[['Milch',2],['Brot',1],['Äpfel',6]].map(([t,q])=>({id:newId(),t,q,d:false,u:1,del:false,s:true}));
+const save=()=>ls.set(KEY,JSON.stringify(items));
+const live=()=>items.filter(i=>!i.del);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+const SUG=['Milch','Brot','Eier','Butter','Käse','Äpfel','Bananen','Tomaten','Nudeln','Reis','Kaffee','Joghurt','Toilettenpapier','Spülmittel'];
+$('chips').innerHTML=SUG.map(s=>`<button type="button" data-s="${esc(s)}">+ ${esc(s)}</button>`).join('');
+$('chips').onclick=e=>{const s=e.target.dataset.s;if(s)addItem(s,1)};
+
+function addItem(t,q){
+  t=t.trim(); if(!t) return;
+  const ex=live().find(i=>i.t.toLowerCase()===t.toLowerCase()&&!i.d);
+  if(ex){ex.q+=q;ex.u=now()} else items.push({id:newId(),t,q,d:false,u:now(),del:false});
+  commit();
+}
+function commit(){save();render();schedulePush()}
+const byId=id=>items.find(i=>i.id===id);
+function remove(list){const t=now();list.forEach(i=>{i.del=true;i.u=t})}
+function snapshot(list){undoStack=list.map(i=>i.id);$('undo').disabled=false}
+
+$('f').onsubmit=e=>{e.preventDefault();addItem($('item').value,Math.max(1,parseInt($('qty').value)||1));$('item').value='';$('qty').value=1;$('item').focus()};
+$('list').onchange=e=>{const it=byId(e.target.closest('li').dataset.id);if(it){it.d=e.target.checked;it.u=now();commit()}};
+$('list').onclick=e=>{if(!e.target.classList.contains('x'))return;const it=byId(e.target.closest('li').dataset.id);if(!it)return;snapshot([it]);remove([it]);commit()};
+$('clrDone').onclick=()=>{const l=live().filter(i=>i.d);snapshot(l);remove(l);commit()};
+$('clrAll').onclick=()=>{const l=live();snapshot(l);remove(l);commit()};
+$('undo').onclick=()=>{if(!undoStack)return;const t=now();undoStack.forEach(id=>{const i=byId(id);if(i){i.del=false;i.u=t}});undoStack=null;$('undo').disabled=true;commit()};
+$('onlyOpen').onchange=render;
+
+function render(){
+  const items=live();
+  $('list').innerHTML=items.length?items.map(i=>`<li data-id="${i.id}" class="${i.d?'done':''}"><input type="checkbox" ${i.d?'checked':''} aria-label="erledigt"><span class="t">${esc(i.t)}</span><span class="q">${i.q}×</span><button class="x" aria-label="löschen">×</button></li>`).join(''):'<li class="empty">Die Liste ist leer.</li>';
+  drawReceipt();
+  updatePrintBtn();
+}
+
+/* ---------- Bon zeichnen ---------- */
+function wrap(ctx,text,max){
+  const words=text.split(' '),out=[];let cur='';
+  for(const w of words){const t=cur?cur+' '+w:w;if(ctx.measureText(t).width<=max)cur=t;else{if(cur)out.push(cur);cur=w}}
+  out.push(cur);return out;
+}
+function drawReceipt(){
+  const cv=$('cv'),ctx=cv.getContext('2d');
+  const list=$('onlyOpen').checked?live().filter(i=>!i.d):live();
+  const F='"Inter",system-ui,sans-serif';
+  // Layout vorab berechnen
+  ctx.font=`600 26px ${F}`;
+  const rows=list.map(i=>{ctx.font=`600 26px ${F}`;return{i,lines:wrap(ctx,i.t,W-120)}});
+  const h=24+46+30+14+rows.reduce((s,r)=>s+r.lines.length*32+10,0)+(list.length?0:40)+40;
+  cv.height=h;
+  ctx.fillStyle='#fff';ctx.fillRect(0,0,W,h);ctx.fillStyle='#000';ctx.strokeStyle='#000';
+  let y=24;
+  ctx.font=`600 40px "Inter Tight",${F}`;ctx.textBaseline='top';ctx.textAlign='center';
+  ctx.fillText('Einkaufsliste',W/2,y);y+=46;
+  const d=new Date();
+  ctx.font=`400 20px ${F}`;
+  ctx.fillText(d.toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long'}),W/2,y);y+=30;
+  ctx.lineWidth=3;ctx.setLineDash([8,6]);ctx.beginPath();ctx.moveTo(8,y);ctx.lineTo(W-8,y);ctx.stroke();ctx.setLineDash([]);y+=14;
+  ctx.textAlign='left';
+  if(!list.length){ctx.font=`400 22px ${F}`;ctx.fillText('(nichts offen)',16,y);y+=40}
+  for(const r of rows){
+    ctx.lineWidth=3;ctx.strokeRect(12,y+3,24,24);
+    if(r.i.d){ctx.beginPath();ctx.moveTo(16,y+15);ctx.lineTo(23,y+23);ctx.lineTo(33,y+7);ctx.stroke()}
+    ctx.font=`600 26px ${F}`;
+    r.lines.forEach((l,k)=>ctx.fillText(l,48,y+k*32));
+    ctx.textAlign='right';ctx.font=`400 24px ${F}`;ctx.fillText(r.i.q+'×',W-12,y+2);ctx.textAlign='left';
+    y+=r.lines.length*32+10;
+  }
+  // auf 1 Bit bringen, damit die Vorschau genau dem Druck entspricht
+  const img=ctx.getImageData(0,0,W,h),p=img.data;
+  for(let k=0;k<p.length;k+=4){const v=(p[k]*.3+p[k+1]*.59+p[k+2]*.11)<150?0:255;p[k]=p[k+1]=p[k+2]=v;p[k+3]=255}
+  ctx.putImageData(img,0,0);
+}
+
+/* ---------- Cat-Printer-Protokoll ---------- */
+const T=new Uint8Array(256);
+for(let i=0;i<256;i++){let c=i;for(let b=0;b<8;b++)c=c&0x80?((c<<1)^7)&255:(c<<1)&255;T[i]=c}
+const crc=d=>{let c=0;for(const b of d)c=T[(c^b)&255];return c};
+const pkt=(cmd,data)=>{data=Uint8Array.from(data);const o=new Uint8Array(data.length+8);o.set([0x51,0x78,cmd,0,data.length&255,data.length>>8]);o.set(data,6);o[o.length-2]=crc(data);o[o.length-1]=0xff;return o};
+const u16=v=>[v&255,(v>>8)&255];
+const LATTICE_ON=[0xAA,0x55,0x17,0x38,0x44,0x5F,0x5F,0x5F,0x44,0x38,0x2C];
+const LATTICE_OFF=[0xAA,0x55,0x17,0,0,0,0,0,0,0,0x17];
+
+function bitmapRows(){
+  const cv=$('cv'),h=cv.height,p=cv.getContext('2d').getImageData(0,0,W,h).data,rows=[];
+  for(let y=0;y<h;y++){
+    const r=new Uint8Array(W/8);
+    for(let x=0;x<W;x++) if(p[(y*W+x)*4]<128) r[x>>3]|=1<<(x&7);
+    rows.push(r);
+  }
+  // Leerzeilen am Ende abschneiden
+  while(rows.length&&rows[rows.length-1].every(b=>!b))rows.pop();
+  return rows;
+}
+
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function send(bytes){
+  while(paused) await sleep(20);
+  if(chr.writeValueWithoutResponse) await chr.writeValueWithoutResponse(bytes); else await chr.writeValue(bytes);
+}
+
+function status(msg,err){$('status').textContent=msg;$('status').className=err?'err':''}
+function updatePrintBtn(){$('print').disabled=!chr||busy}
+function setConn(on){$('dot').className='dot'+(on?' on':'');$('connTxt').textContent=on?'X5 verbunden':'Drucker verbinden';updatePrintBtn()}
+
+$('conn').onclick=async()=>{
+  if(!navigator.bluetooth){status('Dieser Browser kann kein Web Bluetooth. Bitte Chrome oder Edge am Mac/PC nutzen.',true);return}
+  try{
+    status('Drucker auswählen …');
+    dev=await navigator.bluetooth.requestDevice({filters:[{namePrefix:'X5'},{services:[SVC_ADV]}],optionalServices:[SVC,SVC_ADV]});
+    dev.addEventListener('gattserverdisconnected',()=>{chr=null;setConn(false);status('Verbindung getrennt.')});
+    const srv=await dev.gatt.connect();
+    const s=await srv.getPrimaryService(SVC);
+    chr=await s.getCharacteristic(CH_W);
+    try{
+      const n=await s.getCharacteristic(CH_N);
+      n.addEventListener('characteristicvaluechanged',e=>{const v=new Uint8Array(e.target.value.buffer);if(v.length>=7&&v[2]===0xAE)paused=v[6]===0x10});
+      await n.startNotifications();
+    }catch(e){}
+    setConn(true);status('Verbunden mit '+(dev.name||'Drucker')+'.');
+  }catch(e){
+    if(e.name!=='NotFoundError')status('Verbinden fehlgeschlagen: '+e.message,true);else status('');
+  }
+};
+
+$('print').onclick=async()=>{
+  if(!chr||busy)return;
+  busy=true;updatePrintBtn();
+  const rows=bitmapRows(),energy=$('energy').value*0x1000;
+  try{
+    status('Drucke …');
+    for(const p of [pkt(0xA3,[0]),pkt(0xA4,[0x32]),pkt(0xA6,LATTICE_ON),pkt(0xAF,u16(Math.min(energy,0xFFFF))),pkt(0xBE,[0]),pkt(0xBD,[32])]){await send(p);await sleep(20)}
+    const delay=+$('speed').value;
+    for(let i=0;i<rows.length;i++){
+      await send(pkt(0xA2,rows[i]));
+      await sleep(delay);  // Drucker Zeit geben, sonst laeuft sein Puffer ueber
+      if(i%8===0)$('prog').style.width=(i/rows.length*100)+'%';
+    }
+    // Vorschub ca. 2 cm (8 Pixelzeilen = 1 mm)
+    await send(pkt(0xA1,u16(160)));await sleep(80);
+    await send(pkt(0xA6,LATTICE_OFF));
+    $('prog').style.width='100%';
+    status('Gedruckt: '+rows.length+' Pixelzeilen.');
+  }catch(e){status('Druck abgebrochen: '+e.message,true)}
+  busy=false;updatePrintBtn();
+  setTimeout(()=>$('prog').style.width='0',1500);
+};
+
+/* ---------- Sync ueber GitHub-Gist ---------- */
+let token=ls.get(KEY_TOK), gistId=ls.get(KEY_GIST), pushTimer=null, syncing=false, dirty=false;
+const API='https://api.github.com';
+async function gh(path,opt={}){
+  const r=await fetch(API+path,{...opt,headers:{'Accept':'application/vnd.github+json','Authorization':'Bearer '+token,...(opt.body?{'Content-Type':'application/json'}:{})},cache:'no-store'});
+  if(!r.ok){const e=new Error(r.status===401?'Token ungültig oder abgelaufen':r.status===403||r.status===404?'Token hat keine Gist-Berechtigung':'GitHub-Fehler '+r.status);e.status=r.status;throw e}
+  return r.json();
+}
+function syncState(kind,txt){$('sdot').className='dot'+(kind==='ok'?' on':kind==='warn'?' warn':'');$('syncTxt').textContent=txt}
+function merge(a,b){
+  const m=new Map();
+  for(const i of [...a,...b]){const o=m.get(i.id);if(!o||i.u>o.u)m.set(i.id,i)}
+  const cut=now()-30*864e5; // Geloeschte nach 30 Tagen vergessen
+  return [...m.values()].filter(i=>!(i.del&&i.u<cut)).sort((x,y)=>x.id<y.id?-1:1);
+}
+async function findOrCreateGist(){
+  for(let page=1;page<=5;page++){
+    const list=await gh('/gists?per_page=100&page='+page);
+    const g=list.find(x=>x.description===GIST_DESC&&x.files[GIST_FILE]);
+    if(g) return g.id;
+    if(list.length<100) break;
+  }
+  const g=await gh('/gists',{method:'POST',body:JSON.stringify({description:GIST_DESC,public:false,files:{[GIST_FILE]:{content:JSON.stringify({v:1,items})}}})});
+  return g.id;
+}
+async function readRemote(){
+  const g=await gh('/gists/'+gistId);
+  const f=g.files[GIST_FILE];
+  let c=f?.content||'{}';
+  if(f?.truncated) c=await (await fetch(f.raw_url,{cache:'no-store'})).text();
+  try{return (JSON.parse(c).items||[]).map(i=>({...i,id:String(i.id)}))}catch(e){return []}
+}
+async function sync(){
+  if(!token||!gistId||syncing) return;
+  syncing=true;
+  try{
+    const remote=await readRemote();
+    // unveraenderte Beispielartikel nicht in eine bestehende Liste mischen
+    if(remote.length) items=items.filter(i=>!(i.s&&i.u===1));
+    const merged=merge(items,remote);
+    const changed=JSON.stringify(merged)!==JSON.stringify(merge(remote,[]));
+    items=merged;save();render();
+    if(changed||dirty){
+      dirty=false;
+      await gh('/gists/'+gistId,{method:'PATCH',body:JSON.stringify({files:{[GIST_FILE]:{content:JSON.stringify({v:1,items})}}})});
+    }
+    syncState('ok','Synchron · '+new Date().toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'}));
+  }catch(e){syncState('warn','Sync-Fehler');status('Sync: '+e.message,true)}
+  syncing=false;
+}
+function schedulePush(){if(!token||!gistId)return;dirty=true;syncState('warn','Speichere …');clearTimeout(pushTimer);pushTimer=setTimeout(sync,700)}
+
+$('syncBtn').onclick=()=>{$('tok').value=token||'';$('sMsg').textContent='';$('sMsg').className='';$('dlg').showModal()};
+$('sCancel').onclick=()=>$('dlg').close();
+$('sOff').onclick=()=>{token=gistId=null;ls.set(KEY_TOK,null);ls.set(KEY_GIST,null);syncState('','Sync einrichten');$('dlg').close()};
+$('sSave').onclick=async()=>{
+  const t=$('tok').value.trim();if(!t){$('sMsg').textContent='Bitte Token einfügen.';return}
+  token=t;$('sMsg').className='';$('sMsg').textContent='Verbinde mit GitHub …';
+  try{
+    gistId=await findOrCreateGist();
+    ls.set(KEY_TOK,token);ls.set(KEY_GIST,gistId);
+    dirty=true;await sync();
+    $('dlg').close();
+  }catch(e){token=ls.get(KEY_TOK);gistId=ls.get(KEY_GIST);$('sMsg').className='err';$('sMsg').textContent=e.message}
+};
+// regelmaessig und beim Zurueckkehren in die App abgleichen
+setInterval(()=>{if(document.visibilityState==='visible')sync()},20000);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')sync()});
+window.addEventListener('focus',sync);
+if(token&&gistId){syncState('warn','Verbinde …');sync()}
+
+document.fonts?.ready.then(drawReceipt);
+render();
+}
+</script>
+</body>
+</html>
