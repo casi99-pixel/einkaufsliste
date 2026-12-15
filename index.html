@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<!-- Einkaufsliste Version 1.5.0 -->
+<!-- Einkaufsliste Version 1.5.1 -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Einkaufsliste</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -194,7 +194,7 @@ aside{position:sticky;top:20px}
 
 <script>
 {
-const VERSION='1.5.0';
+const VERSION='1.5.1';
 document.getElementById('ver').textContent='v'+VERSION;
 const W=384, U=h=>'0000'+h+'-0000-1000-8000-00805f9b34fb', SVC_ADV=U('af30'), SVC=U('ae30'), CH_W=U('ae01'), CH_N=U('ae02');
 const $=id=>document.getElementById(id);
@@ -512,17 +512,29 @@ showMsg();
 
 
 /* ---------- Sync ueber GitHub-Gist ---------- */
-let token=ls.get(KEY_TOK), gistId=ls.get(KEY_GIST), pushTimer=null, syncing=false, dirty=false, printJob=null, jobPending=false;
+let autoWrites=[], pauseUntil=0, token=ls.get(KEY_TOK), gistId=ls.get(KEY_GIST), pushTimer=null, syncing=false, dirty=false, printJob=null, jobPending=false;
 const API='https://api.github.com';
 async function gh(path,opt={}){
   const r=await fetch(API+path,{...opt,headers:{'Accept':'application/vnd.github+json','Authorization':'Bearer '+token,...(opt.body?{'Content-Type':'application/json'}:{})},cache:'no-store'});
-  if(!r.ok){const e=new Error(r.status===401?'Token ungültig oder abgelaufen':r.status===403||r.status===404?'Token hat keine Gist-Berechtigung':'GitHub-Fehler '+r.status);e.status=r.status;throw e}
+  if(!r.ok){
+    let txt='';try{txt=await r.text()}catch(e){}
+    const limited=r.status===429||(r.status===403&&(/rate limit/i.test(txt)||r.headers.get('x-ratelimit-remaining')==='0'));
+    if(limited){
+      // GitHub-Limit: bis zum Reset (oder 10 Minuten) nicht mehr anfragen
+      const reset=+r.headers.get('x-ratelimit-reset')*1000, ra=+r.headers.get('retry-after')*1000;
+      pauseUntil=Math.max(now()+60000, ra?now()+ra:0, reset&&reset>now()?reset:now()+600000);
+      const e=new Error('GitHub-Limit erreicht, nächster Versuch um '+new Date(pauseUntil).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'}));e.status=r.status;throw e;
+    }
+    const e=new Error(r.status===401?'Token ungültig oder abgelaufen':r.status===403||r.status===404?'Token hat keine Gist-Berechtigung':'GitHub-Fehler '+r.status);e.status=r.status;throw e;
+  }
   return r.json();
 }
 function syncState(kind,txt){$('espPrint').hidden=!(token&&gistId);updatePrintBtn();$('sdot').className='dot'+(kind==='ok'?' on':kind==='warn'?' warn':'');$('syncTxt').textContent=txt}
 function merge(a,b){
   const m=new Map();
-  for(const i of [...a,...b]){const o=m.get(i.id);if(!o||i.u>o.u)m.set(i.id,i)}
+  // bei gleichem Zeitstempel entscheidet der Inhalt, damit alle Geraete dasselbe Ergebnis bekommen
+  const key=x=>JSON.stringify(Object.keys(x).sort().map(k=>[k,x[k]]));
+  for(const i of [...a,...b]){const o=m.get(i.id);if(!o||i.u>o.u||(i.u===o.u&&key(i)>key(o)))m.set(i.id,i)}
   const cut=now()-30*864e5; // Geloeschte nach 30 Tagen vergessen
   return [...m.values()].filter(i=>!(i.del&&i.u<cut)).sort((x,y)=>x.id<y.id?-1:1);
 }
@@ -545,6 +557,7 @@ async function readRemote(){
 }
 async function sync(){
   if(!token||!gistId||syncing) return;
+  if(now()<pauseUntil){syncState('warn','Sync pausiert');return}
   syncing=true;
   try{
     const r=await readRemote(), remote=r.items;
@@ -558,9 +571,15 @@ async function sync(){
     const remoteStr=JSON.stringify(merge(remote,[]));   // vor fixOrder festhalten, damit neue Reihenfolgen hochgeladen werden
     const merged=merge(items,remote), mergedL=merge(lists,r.lists);
     items=merged;fixOrder();
-    const changed=JSON.stringify(merged)!==remoteStr||JSON.stringify(mergedL)!==JSON.stringify(merge(r.lists,[]));
+    let msgChangedSkip=false;
+    let changed=JSON.stringify(merged)!==remoteStr||JSON.stringify(mergedL)!==JSON.stringify(merge(r.lists,[]));
     items=merged;lists=mergedL;save();render();
-    if(changed||dirty||msgChanged){
+    // Schutz vor Endlos-Schleifen: automatische Uploads (ohne eigene Aenderung) hoechstens 3 pro Minute
+    const auto=!dirty&&!jobPending;
+    autoWrites=autoWrites.filter(t=>now()-t<60000);
+    if((changed||dirty||msgChanged)&&auto&&autoWrites.length>=3){console.warn('Sync: automatischer Upload ausgesetzt (Schleifenschutz)');changed=false;msgChangedSkip=true}
+    if((changed||dirty||msgChanged)&&!msgChangedSkip){
+      if(auto)autoWrites.push(now());
       dirty=false;
       await gh('/gists/'+gistId,{method:'PATCH',body:JSON.stringify({files:{[GIST_FILE]:{content:JSON.stringify({v:2,lists,items,msg,...(printJob?{print:printJob}:{})})}}})});
       if(jobPending){jobPending=false;status('Druckauftrag an den ESP32 gesendet. Er druckt in den nächsten Sekunden.')}
