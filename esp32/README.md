@@ -32,7 +32,8 @@ Mit der Arduino IDE: `src/main.cpp` als Sketch verwenden und diese Bibliotheken 
 
 ## Hinweise
 
-- Der ESP32 verbindet sich nur während des Drucks mit dem X5. Danach ist der Drucker wieder frei für Mac und iPhone.
+- **Wachhalten:** Alle `KEEPALIVE_MINUTES` Minuten (Standard 5) verbindet sich der ESP32 kurz mit dem Drucker und fragt dessen Status ab. So geht der X5 nicht in den Standby. Mit `0` ist das ausgeschaltet.
+- Der ESP32 verbindet sich nur während des Drucks und beim kurzen Wachhalten mit dem X5. Danach ist der Drucker wieder frei für Mac und iPhone.
 - Beim ersten Druck sucht er den Drucker per Bluetooth-Scan und merkt sich danach dessen Adresse.
 - Die HTTPS-Verbindung zu GitHub prüft das Zertifikat nicht (`setInsecure`). Für ein Heimnetz-Projekt ist das üblich, für mehr Sicherheit kann man das GitHub-Root-Zertifikat hinterlegen.
 - Bei unsauberem Druck `ROW_DELAY_MS` erhöhen, bei zu blassem Druck `PRINT_ENERGY` erhöhen.

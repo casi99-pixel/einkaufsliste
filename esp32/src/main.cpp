@@ -29,7 +29,12 @@
 #include "config.example.h"
 #endif
 
-static const char *FW_VERSION = "1.5.0";
+// Drucker wachhalten: alle X Minuten kurz verbinden (0 = aus). Fehlt der Wert in config.h, gilt 5.
+#ifndef KEEPALIVE_MINUTES
+#define KEEPALIVE_MINUTES 5
+#endif
+
+static const char *FW_VERSION = "1.6.0";
 
 // ---------- Board-Pins ----------
 #if HELTEC_V3
@@ -109,6 +114,7 @@ String lastJobId;                  // zuletzt ausgefuehrter Druckauftrag
 String statusLine = "Start ...";
 uint32_t statusUntil = 0;           // Meldung so lange stehen lassen
 bool printing = false;
+uint32_t lastPrinterContact = 0;     // letzter Kontakt zum Drucker (Druck oder Wachhalten)
 bool forceFetch = true;
 uint32_t lastFetch = 0, lastPage = 0;
 int page = 0;
@@ -597,7 +603,27 @@ void printList(bool onlyOpen, bool withMsg, bool msgOnly, const String &listId) 
   delay(1500);                       // Drucker fertig werden lassen
   disconnectPrinter();
   printing = false;
+  lastPrinterContact = millis();
   setStatus("Gedruckt (" + String(count) + ")");
+}
+
+// ---------- Drucker wachhalten ----------
+// Verbindet sich kurz mit der gespeicherten Adresse, fragt den Status ab und trennt wieder.
+// Ohne Bluetooth-Suche, damit es schnell geht; die Adresse kennt der ESP32 nach dem ersten Druck.
+void keepPrinterAwake() {
+  String addr = prefs.getString("printer", "");
+  if (!addr.length()) { Serial.println("Wachhalten: Drucker noch unbekannt (erst einmal drucken)"); return; }
+  ble = NimBLEDevice::createClient();
+  ble->setConnectTimeout(5000);
+  bool ok = ble->connect(NimBLEAddress(std::string(addr.c_str()), prefs.getUChar("ptype", 0)));
+  if (ok) {
+    NimBLERemoteService *svc = ble->getService(SVC);
+    chW = svc ? svc->getCharacteristic(CH_W) : nullptr;
+    if (chW) { sendCmd1(0xA3, 0x00); delay(300); }   // Status abfragen = harmloser Befehl
+  }
+  bool good = ok && chW;
+  Serial.printf("Wachhalten: %s\n", good ? "ok" : "Drucker nicht erreichbar (aus oder mit anderem Geraet verbunden)");
+  disconnectPrinter();
 }
 
 // ---------- Taster ----------
@@ -710,6 +736,11 @@ void loop() {
       }
       drawDisplay();
     }
+  }
+
+  if (KEEPALIVE_MINUTES > 0 && !printing && millis() - lastPrinterContact > KEEPALIVE_MINUTES * 60000UL) {
+    lastPrinterContact = millis();
+    keepPrinterAwake();
   }
 
   if (millis() - lastPage > 4000) {   // Seiten durchblaettern

@@ -26,3 +26,6 @@
 
 // Pause pro Pixelzeile in ms (hoeher = langsamer, aber kein Pufferueberlauf)
 #define ROW_DELAY_MS  20
+
+// Drucker wachhalten: alle X Minuten kurz verbinden, damit er nicht in den Standby geht (0 = aus)
+#define KEEPALIVE_MINUTES 5
