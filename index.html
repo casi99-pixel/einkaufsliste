@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<!-- Einkaufsliste Version 1.4.0 -->
+<!-- Einkaufsliste Version 1.4.1 -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Einkaufsliste</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -21,29 +21,6 @@ button:disabled{opacity:.5;cursor:default}
 </head>
 <body>
 
-<style>
-#gate{position:fixed;inset:0;z-index:50;background:var(--acc);color:var(--acc-ink);display:none;align-items:center;justify-content:center;padding:24px}
-#gate.show{display:flex}
-#gate .box{max-width:420px;text-align:center}
-#gate h2{font:600 32px/1.1 "Inter Tight",Inter,sans-serif;margin:0 0 12px}
-#gate p{margin:0 0 20px}
-#gate button,#gate a{display:block;width:100%;min-height:52px;border-radius:14px;margin:10px 0;font:600 17px/52px Inter,sans-serif;text-decoration:none;border:0;padding:0}
-#gOpen{background:var(--acc-ink);color:#fff8e6}
-#gStore{background:#fff;color:var(--acc-ink)}
-#gSkip{background:transparent;color:var(--acc-ink);text-decoration:underline!important;font-weight:400!important}
-#gInfo{font-size:14px;min-height:1.4em}
-.note{background:#fde7c2;color:#5a3d00;padding:10px 20px;text-align:center;font-size:14px;display:none}
-.note.show{display:block}
-</style>
-<div id="gate" role="dialog" aria-modal="true" aria-labelledby="gT"><div class="box">
-  <h2 id="gT">Bitte in Bluefy öffnen</h2>
-  <p>Auf dem iPhone kann nur der Browser Bluefy mit dem Drucker sprechen. Safari und Chrome können das nicht.</p>
-  <button id="gOpen">In Bluefy öffnen</button>
-  <a id="gStore" href="https://apps.apple.com/app/id1492822055">Bluefy im App Store laden</a>
-  <p id="gInfo"></p>
-  <button id="gSkip">Ohne Drucken weiter</button>
-</div></div>
-<div class="note" id="note">Dieser Browser kann nicht drucken (kein Web Bluetooth). Bitte Chrome oder Edge verwenden.</div>
 
 <style>
 header{background:var(--acc);color:var(--acc-ink)}
@@ -212,7 +189,7 @@ aside{position:sticky;top:20px}
 
 <script>
 {
-const VERSION='1.4.0';
+const VERSION='1.4.1';
 document.getElementById('ver').textContent='v'+VERSION;
 const W=384, U=h=>'0000'+h+'-0000-1000-8000-00805f9b34fb', SVC_ADV=U('af30'), SVC=U('ae30'), CH_W=U('ae01'), CH_N=U('ae02');
 const $=id=>document.getElementById(id);
@@ -471,31 +448,6 @@ $('msgClear').onclick=()=>{msg={t:'',u:now()};saveMsg();showMsg();drawReceipt();
 $('withMsg').onchange=()=>drawReceipt();
 showMsg();
 
-
-/* ---------- Browser-Pruefung: auf iOS nur Bluefy ---------- */
-const STORE='https://apps.apple.com/app/id1492822055';
-const isIOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
-const hasBT=!!navigator.bluetooth;
-const bluefyUrl='bluefy://open?url='+encodeURIComponent(location.host+location.pathname);
-let storeTimer=null;
-function openBluefy(){
-  $('gInfo').textContent='Öffne Bluefy …';
-  location.href=bluefyUrl;
-  // ist die Seite nach 2,5 s noch sichtbar, ist Bluefy wohl nicht installiert
-  clearTimeout(storeTimer);
-  storeTimer=setTimeout(()=>{if(!document.hidden){$('gInfo').textContent='Bluefy scheint nicht installiert zu sein.';location.href=STORE}},2500);
-}
-document.addEventListener('visibilitychange',()=>{if(document.hidden)clearTimeout(storeTimer)});
-window.addEventListener('pagehide',()=>clearTimeout(storeTimer));
-if(isIOS&&!hasBT){
-  $('gate').classList.add('show');
-  $('gOpen').onclick=openBluefy;
-  $('gSkip').onclick=()=>$('gate').classList.remove('show');
-  let tried=false;try{tried=sessionStorage.getItem('bluefyTried')}catch(e){}
-  if(!tried){try{sessionStorage.setItem('bluefyTried','1')}catch(e){};setTimeout(openBluefy,400)}
-}else if(!hasBT){
-  $('note').classList.add('show');
-}
 
 /* ---------- Sync ueber GitHub-Gist ---------- */
 let token=ls.get(KEY_TOK), gistId=ls.get(KEY_GIST), pushTimer=null, syncing=false, dirty=false, printJob=null, jobPending=false;
