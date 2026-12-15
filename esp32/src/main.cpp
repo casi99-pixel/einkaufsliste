@@ -28,7 +28,7 @@
 #include "config.example.h"
 #endif
 
-static const char *FW_VERSION = "1.2.0";
+static const char *FW_VERSION = "1.2.1";
 
 // ---------- Board-Pins ----------
 #if HELTEC_V3
@@ -268,21 +268,22 @@ void onNotify(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
 bool connectPrinter() {
   String addr = prefs.getString("printer", "");
   ble = NimBLEDevice::createClient();
-  ble->setConnectTimeout(8);
+  ble->setConnectTimeout(8000);   // NimBLE 2.x: Millisekunden
   bool ok = false;
   if (addr.length()) ok = ble->connect(NimBLEAddress(std::string(addr.c_str()), prefs.getUChar("ptype", 0)));
   if (!ok) {
     setStatus("Suche Drucker ...");
     NimBLEScan *scan = NimBLEDevice::getScan();
     scan->setActiveScan(true);
-    NimBLEScanResults res = scan->start(6, false);
+    NimBLEScanResults res = scan->getResults(6000, false);   // blockierend, 6 s
     for (int i = 0; i < res.getCount() && !ok; i++) {
-      NimBLEAdvertisedDevice dev = res.getDevice(i);
-      if (dev.getName() == PRINTER_NAME || dev.isAdvertisingService(SVC_ADV)) {
-        ok = ble->connect(&dev);
+      const NimBLEAdvertisedDevice *dev = res.getDevice(i);
+      if (!dev) continue;
+      if (dev->getName() == PRINTER_NAME || dev->isAdvertisingService(SVC_ADV)) {
+        ok = ble->connect(dev);
         if (ok) {
-          prefs.putString("printer", dev.getAddress().toString().c_str());
-          prefs.putUChar("ptype", dev.getAddress().getType());
+          prefs.putString("printer", dev->getAddress().toString().c_str());
+          prefs.putUChar("ptype", dev->getAddress().getType());
         }
       }
     }

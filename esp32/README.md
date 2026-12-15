@@ -21,7 +21,7 @@ Aufträge, die älter als 2 Minuten sind, werden ignoriert. So druckt der ESP32 
    - **V2**: `pio run -e heltec_v2 -t upload`
 3. Optional zum Mitlesen: `pio device monitor`
 
-Mit der Arduino IDE: `src/main.cpp` als Sketch verwenden und diese Bibliotheken installieren: NimBLE-Arduino (1.4.x), U8g2, ArduinoJson (7.x), Adafruit GFX. Board „Heltec WiFi Kit 32 (V3)“ bzw. „(V2)“ wählen und `config.h` neben den Sketch legen.
+Mit der Arduino IDE: `src/main.cpp` als Sketch verwenden und diese Bibliotheken installieren: NimBLE-Arduino (2.x), U8g2, ArduinoJson (7.x), Adafruit GFX. Board „Heltec WiFi Kit 32 (V3)“ bzw. „(V2)“ wählen und `config.h` neben den Sketch legen.
 
 ## Anzeige
 
