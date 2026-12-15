@@ -29,3 +29,6 @@
 
 // Drucker wachhalten: alle X Minuten kurz verbinden, damit er nicht in den Standby geht (0 = aus)
 #define KEEPALIVE_MINUTES 5
+
+// Status-LED: GPIO der Onboard-LED (V2: 25, V3: 35), -1 = aus. Ohne diese Zeile gilt die Board-LED.
+// #define LED_PIN 25

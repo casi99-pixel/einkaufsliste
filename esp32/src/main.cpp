@@ -34,7 +34,16 @@
 #define KEEPALIVE_MINUTES 5
 #endif
 
-static const char *FW_VERSION = "1.6.0";
+// Status-LED (weisse Onboard-LED). -1 = aus. Fehlt der Wert in config.h, gilt die Board-LED.
+#ifndef LED_PIN
+#if HELTEC_V3
+#define LED_PIN 35
+#else
+#define LED_PIN 25
+#endif
+#endif
+
+static const char *FW_VERSION = "1.7.0";
 
 // ---------- Board-Pins ----------
 #if HELTEC_V3
@@ -114,6 +123,8 @@ String lastJobId;                  // zuletzt ausgefuehrter Druckauftrag
 String statusLine = "Start ...";
 uint32_t statusUntil = 0;           // Meldung so lange stehen lassen
 bool printing = false;
+bool errSync = false, errPrinter = false;   // fuer die Status-LED
+uint32_t flashUntil = 0;                    // kurzes Aufblitzen nach erfolgreichem Abruf
 uint32_t lastPrinterContact = 0;     // letzter Kontakt zum Drucker (Druck oder Wachhalten)
 bool forceFetch = true;
 uint32_t lastFetch = 0, lastPage = 0;
@@ -195,6 +206,20 @@ void drawDisplay() {
   oled.sendBuffer();
 }
 
+// ---------- Status-LED ----------
+// an          = druckt gerade
+// kurz blitzen = Liste erfolgreich abgerufen (alle 15 s, "lebt")
+// schnell blinken = kein WLAN oder Sync-Fehler
+// langsam blinken = Drucker nicht erreichbar
+void ledSet(bool on) { if (LED_PIN >= 0) digitalWrite(LED_PIN, on ? HIGH : LOW); }
+void updateLed() {
+  if (LED_PIN < 0 || printing) return;
+  uint32_t t = millis();
+  if (WiFi.status() != WL_CONNECTED || errSync) ledSet((t / 125) % 2);     // 4x pro Sekunde
+  else if (errPrinter) ledSet((t / 500) % 2);                             // 1x pro Sekunde
+  else ledSet((int32_t)(flashUntil - t) > 0);
+}
+
 void setStatus(const String &s) {
   statusLine = s;
   statusUntil = millis() + 8000;
@@ -266,15 +291,16 @@ void printList(bool onlyOpen, bool withMsg = true, bool msgOnly = false, const S
 // Holt die Liste. Liefert true, wenn sich etwas geaendert hat.
 bool fetchList() {
   if (WiFi.status() != WL_CONNECTED) return false;
-  if (!findGist()) return false;
+  if (!findGist()) { errSync = true; return false; }
 
   JsonDocument filter;
   filter["files"][GIST_FILE]["content"] = true;
   JsonDocument doc;
   int code;
   bool ok = githubGet("https://api.github.com/gists/" + gistId, doc, filter, code, true, true);
-  if (code == 304) { time(&lastSync); return false; }   // unveraendert (zaehlt nicht gegen das Limit)
+  if (code == 304) { time(&lastSync); errSync = false; flashUntil = millis() + 80; return false; }   // unveraendert (zaehlt nicht gegen das Limit)
   if (!ok) {
+    errSync = true;
     setStatus(code == 401 ? "Token ungueltig" : "Sync-Fehler " + String(code));
     if (code == 404) { gistId = ""; prefs.remove("gist"); }
     return false;
@@ -305,6 +331,8 @@ bool fetchList() {
   message = (const char *)(list["msg"]["t"] | "");
   message.trim();
   time(&lastSync);
+  errSync = false;
+  flashUntil = millis() + 80;
 
   // Druckauftrag aus der Web-App?
   JsonObject job = list["print"];
@@ -488,8 +516,9 @@ void printList(bool onlyOpen, bool withMsg, bool msgOnly, const String &listId) 
   if (msgOnly) withMsg = true;
   if (printing) return;
   printing = true;
+  ledSet(true);
   setStatus("Verbinde Drucker ...");
-  if (!connectPrinter()) { disconnectPrinter(); printing = false; return; }
+  if (!connectPrinter()) { disconnectPrinter(); printing = false; errPrinter = true; ledSet(false); return; }
   setStatus("Drucke ...");
 
   static const uint8_t LATTICE_ON[] = {0xAA, 0x55, 0x17, 0x38, 0x44, 0x5F, 0x5F, 0x5F, 0x44, 0x38, 0x2C};
@@ -604,6 +633,8 @@ void printList(bool onlyOpen, bool withMsg, bool msgOnly, const String &listId) 
   disconnectPrinter();
   printing = false;
   lastPrinterContact = millis();
+  errPrinter = false;
+  ledSet(false);
   setStatus("Gedruckt (" + String(count) + ")");
 }
 
@@ -622,6 +653,7 @@ void keepPrinterAwake() {
     if (chW) { sendCmd1(0xA3, 0x00); delay(300); }   // Status abfragen = harmloser Befehl
   }
   bool good = ok && chW;
+  errPrinter = !good;
   Serial.printf("Wachhalten: %s\n", good ? "ok" : "Drucker nicht erreichbar (aus oder mit anderem Geraet verbunden)");
   disconnectPrinter();
 }
@@ -695,6 +727,7 @@ void setup() {
   initOled();
   pinMode(PRG_PIN, INPUT_PULLUP);
   if (EXTERNAL_BUTTON_PIN >= 0) pinMode(EXTERNAL_BUTTON_PIN, INPUT_PULLUP);
+  if (LED_PIN >= 0) { pinMode(LED_PIN, OUTPUT); ledSet(true); }   // an bis zum ersten Abruf
 
   bool ok = oled.begin();
   oled.setPowerSave(0);
@@ -742,6 +775,8 @@ void loop() {
     lastPrinterContact = millis();
     keepPrinterAwake();
   }
+
+  updateLed();
 
   if (millis() - lastPage > 4000) {   // Seiten durchblaettern
     lastPage = millis();

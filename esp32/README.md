@@ -24,6 +24,16 @@ Aufträge, die älter als 2 Minuten sind, werden ignoriert. So druckt der ESP32 
 
 Mit der Arduino IDE: `src/main.cpp` als Sketch verwenden und diese Bibliotheken installieren: NimBLE-Arduino (2.x), U8g2, ArduinoJson (7.x), Adafruit GFX. Board „Heltec WiFi Kit 32 (V3)“ bzw. „(V2)“ wählen und `config.h` neben den Sketch legen.
 
+## Status-LED (weiße Onboard-LED)
+
+| LED | Bedeutung |
+|---|---|
+| leuchtet dauerhaft | druckt gerade (beim Start: bis zum ersten Abruf) |
+| blitzt kurz alle 15 s | Liste erfolgreich abgerufen, alles in Ordnung |
+| blinkt schnell (4× pro Sekunde) | kein WLAN oder Sync-Fehler |
+| blinkt langsam (1× pro Sekunde) | Drucker nicht erreichbar (aus oder mit anderem Gerät verbunden) |
+| aus | Ruhe zwischen den Abrufen |
+
 ## Anzeige
 
 - Kopfzeile mit dem Namen der Liste (`>` = es gibt weitere Listen) und der Anzahl offener Artikel. `!` steht für fehlendes WLAN.
