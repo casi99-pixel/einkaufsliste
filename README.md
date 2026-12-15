@@ -13,6 +13,10 @@ Dann auf „Drucker verbinden“ klicken, **X5** wählen und „Drucken“ drüc
 
 Über die Reiter oben legst du weitere Listen an, z. B. „Drogerie“ oder „Baumarkt“. Mit „Umbenennen“ und „Liste löschen“ verwaltest du die gerade geöffnete Liste. Gedruckt wird immer die geöffnete Liste, ihr Name steht als Überschrift auf dem Bon.
 
+## Reihenfolge ändern
+
+Jeder Eintrag hat links einen Griff (≡). Daran ziehst du ihn mit Maus oder Finger an eine andere Stelle. Mit der Tastatur geht es so: Griff mit Tab ansteuern, dann die Pfeiltasten hoch und runter. Die Reihenfolge wird synchronisiert und so auch gedruckt.
+
 ## Liste auf allen Geräten
 
 Über „Sync einrichten“ wird die Liste in einem nicht öffentlichen GitHub-Gist gespeichert. Dafür braucht jedes Gerät einen Fine-grained Token, der nur die Berechtigung **Gists: Read and write** hat. Der Token bleibt im Browser des jeweiligen Geräts und wird nur an api.github.com gesendet.

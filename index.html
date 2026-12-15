@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<!-- Einkaufsliste Version 1.4.1 -->
+<!-- Einkaufsliste Version 1.5.0 -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Einkaufsliste</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -94,7 +94,12 @@ input[type=text],input[type=number]{min-height:48px;border-radius:12px;border:1p
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 18px}
 .chips button{min-height:36px;border-radius:999px;padding:0 14px;font-size:14px}
 ul{list-style:none;margin:0;padding:0;background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden}
-li{display:flex;align-items:center;gap:12px;padding:6px 8px 6px 14px;border-top:1px solid var(--line)}
+li{display:flex;align-items:center;gap:12px;padding:6px 8px 6px 4px;border-top:1px solid var(--line);background:var(--card)}
+li .h{border:0;background:none;color:var(--mute);min-width:36px;min-height:44px;padding:0;font-size:20px;line-height:1;cursor:grab;touch-action:none;flex:none}
+li .h:active{cursor:grabbing}
+li.drag{position:relative;z-index:3;box-shadow:0 8px 24px rgba(0,0,0,.18);border-radius:10px;transition:none}
+ul.dragging{user-select:none;-webkit-user-select:none}
+li.empty{padding-left:14px}
 li:first-child{border-top:0}
 li input[type=checkbox]{width:22px;height:22px;accent-color:var(--ok);flex:none}
 li .t{flex:1;overflow-wrap:anywhere}
@@ -189,7 +194,7 @@ aside{position:sticky;top:20px}
 
 <script>
 {
-const VERSION='1.4.1';
+const VERSION='1.5.0';
 document.getElementById('ver').textContent='v'+VERSION;
 const W=384, U=h=>'0000'+h+'-0000-1000-8000-00805f9b34fb', SVC_ADV=U('af30'), SVC=U('ae30'), CH_W=U('ae01'), CH_N=U('ae02');
 const $=id=>document.getElementById(id);
@@ -201,7 +206,7 @@ const now=()=>Date.now();
 const newId=()=>now().toString(36)+Math.random().toString(36).slice(2,7);
 try{items=JSON.parse(ls.get(KEY))||[]}catch(e){}
 // aeltere Eintraege (ohne Zeitstempel) anpassen
-items=items.map(i=>({id:String(i.id),l:i.l||'main',t:i.t,q:i.q,d:!!i.d,u:i.u||1,del:!!i.del,...(i.s?{s:true}:{})}));
+items=items.map(i=>({id:String(i.id),l:i.l||'main',t:i.t,q:i.q,d:!!i.d,u:i.u||1,del:!!i.del,...(i.o!=null?{o:i.o}:{}),...(i.s?{s:true}:{})}));
 if(!items.length&&!ls.get(KEY)) items=[['Milch',2],['Brot',1],['Äpfel',6]].map(([t,q])=>({id:newId(),l:'main',t,q,d:false,u:1,del:false,s:true}));
 const KEY_LISTS='einkaufsliste.lists', KEY_CUR='einkaufsliste.cur';
 let lists=[];
@@ -215,7 +220,15 @@ const KEY_MSG='einkaufsliste.msg';
 let msg={t:'',u:0};
 try{msg=JSON.parse(ls.get(KEY_MSG))||msg}catch(e){}
 const saveMsg=()=>ls.set(KEY_MSG,JSON.stringify(msg));
-const live=(lid=curList().id)=>items.filter(i=>!i.del&&i.l===lid);
+const byOrder=(a,b)=>(a.o??0)-(b.o??0)||(a.id<b.id?-1:a.id>b.id?1:0);
+const live=(lid=curList().id)=>items.filter(i=>!i.del&&i.l===lid).sort(byOrder);
+// Eintraege ohne Reihenfolge (alte Daten, aeltere Geraete) hinten anhaengen, ohne Zeitstempel zu aendern
+function fixOrder(){
+  const max={};
+  for(const i of items) if(i.o!=null) max[i.l]=Math.max(max[i.l]??0,i.o);
+  for(const i of items) if(i.o==null){max[i.l]=(max[i.l]??0)+1000;i.o=max[i.l]}
+}
+fixOrder();
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 const SUG=['Milch','Brot','Eier','Butter','Käse','Äpfel','Bananen','Tomaten','Nudeln','Reis','Kaffee','Joghurt','Toilettenpapier','Spülmittel'];
@@ -225,7 +238,7 @@ $('chips').onclick=e=>{const s=e.target.dataset.s;if(s)addItem(s,1)};
 function addItem(t,q){
   t=t.trim(); if(!t) return;
   const ex=live().find(i=>i.t.toLowerCase()===t.toLowerCase()&&!i.d);
-  if(ex){ex.q+=q;ex.u=now()} else items.push({id:newId(),l:curList().id,t,q,d:false,u:now(),del:false});
+  if(ex){ex.q+=q;ex.u=now()} else{const L=live();items.push({id:newId(),l:curList().id,t,q,d:false,u:now(),del:false,o:(L.length?L[L.length-1].o:0)+1000})}
   commit();
 }
 function commit(){save();render();schedulePush()}
@@ -235,6 +248,55 @@ function snapshot(list){undoStack=list.map(i=>i.id);$('undo').disabled=false}
 
 $('f').onsubmit=e=>{e.preventDefault();addItem($('item').value,Math.max(1,parseInt($('qty').value)||1));$('item').value='';$('qty').value=1;$('item').focus()};
 $('list').onchange=e=>{const it=byId(e.target.closest('li').dataset.id);if(it){it.d=e.target.checked;it.u=now();commit()}};
+/* ---------- Eintraege verschieben (Maus, Finger, Pfeiltasten) ---------- */
+// neue Position: Mittelwert der Nachbarn, so aendert sich nur der verschobene Eintrag
+function placeAt(id,ids){
+  const it=byId(id),k=ids.indexOf(id);if(!it||k<0)return;
+  const prev=byId(ids[k-1]),next=byId(ids[k+1]);
+  const o=prev&&next?(prev.o+next.o)/2:prev?prev.o+1000:next?next.o-1000:1000;
+  if(o===it.o)return;
+  it.o=o;it.u=now();commit();
+}
+let drag=null;
+$('list').addEventListener('pointerdown',e=>{
+  const h=e.target.closest('.h');if(!h||e.button>0)return;
+  e.preventDefault();
+  const li=h.closest('li');
+  h.setPointerCapture(e.pointerId);
+  drag={li,id:li.dataset.id,y0:e.clientY,top0:li.getBoundingClientRect().top,before:[...$('list').children].map(x=>x.dataset.id).join()};
+  li.classList.add('drag');$('list').classList.add('dragging');
+});
+$('list').addEventListener('pointermove',e=>{
+  if(!drag)return;
+  const li=drag.li,ul=$('list');
+  li.style.transform='';
+  const want=drag.top0+(e.clientY-drag.y0), mid=want+li.offsetHeight/2;
+  for(let n=0;n<50;n++){                       // so lange tauschen, bis die Position passt
+    const nx=li.nextElementSibling,pv=li.previousElementSibling;
+    if(nx&&mid>nx.getBoundingClientRect().top+nx.offsetHeight/2) ul.insertBefore(nx,li);
+    else if(pv&&mid<pv.getBoundingClientRect().top+pv.offsetHeight/2) ul.insertBefore(li,pv);
+    else break;
+  }
+  li.style.transform=`translateY(${want-li.getBoundingClientRect().top}px)`;
+  if(e.clientY<50)scrollBy(0,-12);else if(e.clientY>innerHeight-50)scrollBy(0,12);
+});
+function endDrag(){
+  if(!drag)return;
+  const {li,id,before}=drag;drag=null;
+  li.style.transform='';li.classList.remove('drag');$('list').classList.remove('dragging');
+  const ids=[...$('list').children].map(x=>x.dataset.id);
+  if(ids.join()!==before) placeAt(id,ids);
+}
+$('list').addEventListener('pointerup',endDrag);
+$('list').addEventListener('pointercancel',endDrag);
+$('list').addEventListener('keydown',e=>{
+  const h=e.target.closest('.h');if(!h||(e.key!=='ArrowUp'&&e.key!=='ArrowDown'))return;
+  e.preventDefault();
+  const ids=live().map(i=>i.id),id=h.closest('li').dataset.id,k=ids.indexOf(id),j=k+(e.key==='ArrowUp'?-1:1);
+  if(j<0||j>=ids.length)return;
+  ids.splice(k,1);ids.splice(j,0,id);placeAt(id,ids);
+  document.querySelector(`#list li[data-id="${CSS.escape(id)}"] .h`)?.focus();
+});
 $('list').onclick=e=>{if(!e.target.classList.contains('x'))return;const it=byId(e.target.closest('li').dataset.id);if(!it)return;snapshot([it]);remove([it]);commit()};
 $('clrDone').onclick=()=>{const l=live().filter(i=>i.d);snapshot(l);remove(l);commit()};
 $('clrAll').onclick=()=>{const l=live();snapshot(l);remove(l);commit()};
@@ -290,7 +352,7 @@ function renderTabs(){
 function render(){
   renderTabs();
   const items=live();
-  $('list').innerHTML=items.length?items.map(i=>`<li data-id="${i.id}" class="${i.d?'done':''}"><input type="checkbox" ${i.d?'checked':''} aria-label="erledigt"><span class="t">${esc(i.t)}</span><span class="q">${i.q}×</span><button class="x" aria-label="löschen">×</button></li>`).join(''):'<li class="empty">Die Liste ist leer.</li>';
+  $('list').innerHTML=items.length?items.map(i=>`<li data-id="${i.id}" class="${i.d?'done':''}"><button class="h" type="button" aria-label="${esc(i.t)} verschieben (Pfeiltasten)" title="Ziehen zum Verschieben">≡</button><input type="checkbox" ${i.d?'checked':''} aria-label="erledigt"><span class="t">${esc(i.t)}</span><span class="q">${i.q}×</span><button class="x" aria-label="löschen">×</button></li>`).join(''):'<li class="empty">Die Liste ist leer.</li>';
   drawReceipt();
   updatePrintBtn();
 }
@@ -493,8 +555,10 @@ async function sync(){
     const msgChanged=(r.msg?.u||0)!==msg.u;   // lokal neuer -> hochladen
     // unveraenderte Beispielartikel nicht in eine bestehende Liste mischen
     if(remote.length) items=items.filter(i=>!(i.s&&i.u===1));
+    const remoteStr=JSON.stringify(merge(remote,[]));   // vor fixOrder festhalten, damit neue Reihenfolgen hochgeladen werden
     const merged=merge(items,remote), mergedL=merge(lists,r.lists);
-    const changed=JSON.stringify(merged)!==JSON.stringify(merge(remote,[]))||JSON.stringify(mergedL)!==JSON.stringify(merge(r.lists,[]));
+    items=merged;fixOrder();
+    const changed=JSON.stringify(merged)!==remoteStr||JSON.stringify(mergedL)!==JSON.stringify(merge(r.lists,[]));
     items=merged;lists=mergedL;save();render();
     if(changed||dirty||msgChanged){
       dirty=false;

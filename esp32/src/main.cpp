@@ -29,7 +29,7 @@
 #include "config.example.h"
 #endif
 
-static const char *FW_VERSION = "1.4.0";
+static const char *FW_VERSION = "1.5.0";
 
 // ---------- Board-Pins ----------
 #if HELTEC_V3
@@ -99,6 +99,7 @@ struct Item {
   String t;
   int q;
   bool d;
+  double o;                        // Reihenfolge aus der Web-App
 };
 std::vector<Item> items;           // nur nicht geloeschte Artikel
 String message;                    // Nachricht aus der Web-App
@@ -291,8 +292,10 @@ bool fetchList() {
   items.clear();
   for (JsonObject i : list["items"].as<JsonArray>()) {
     if (i["del"] | false) continue;
-    items.push_back({String((const char *)(i["l"] | "main")), String((const char *)(i["t"] | "")), i["q"] | 1, i["d"] | false});
+    items.push_back({String((const char *)(i["l"] | "main")), String((const char *)(i["t"] | "")), i["q"] | 1, i["d"] | false, i["o"] | 0.0});
   }
+  // Reihenfolge wie in der Web-App (Eintraege ohne Wert behalten ihre Reihenfolge)
+  std::stable_sort(items.begin(), items.end(), [](const Item &a, const Item &b) { return a.o < b.o; });
   message = (const char *)(list["msg"]["t"] | "");
   message.trim();
   time(&lastSync);
