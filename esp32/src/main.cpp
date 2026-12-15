@@ -28,7 +28,7 @@
 #include "config.example.h"
 #endif
 
-static const char *FW_VERSION = "1.2.2";
+static const char *FW_VERSION = "1.2.3";
 
 // ---------- Board-Pins ----------
 #if HELTEC_V3
@@ -44,7 +44,45 @@ static const char *FW_VERSION = "1.2.2";
 #endif
 #define PRG_PIN 0
 
-U8G2_SSD1306_128X64_NONAME_F_HW_I2C oled(U8G2_R0, OLED_RST, OLED_SCL, OLED_SDA);
+U8G2 *oledPtr = nullptr;
+#define oled (*oledPtr)
+#include <Wire.h>
+
+// Sucht das OLED an den ueblichen Pins (Heltec V1/V2/V3 und verbreitete Nachbauten)
+struct OledPins { int sda, scl, rst; bool vext; };
+bool probeOled(const OledPins &p, uint8_t &addr) {
+  if (p.vext) { pinMode(VEXT_PIN, OUTPUT); digitalWrite(VEXT_PIN, LOW); }
+  else if (VEXT_PIN == p.sda || VEXT_PIN == p.scl) pinMode(VEXT_PIN, INPUT);
+  if (p.rst >= 0) { pinMode(p.rst, OUTPUT); digitalWrite(p.rst, LOW); delay(20); digitalWrite(p.rst, HIGH); delay(20); }
+  Wire.begin(p.sda, p.scl);
+  bool found = false;
+  for (uint8_t a : {0x3C, 0x3D}) {
+    Wire.beginTransmission(a);
+    if (Wire.endTransmission() == 0) { addr = a; found = true; break; }
+  }
+  Wire.end();
+  Serial.printf("OLED-Suche SDA=%d SCL=%d RST=%d: %s\n", p.sda, p.scl, p.rst, found ? "gefunden" : "-");
+  return found;
+}
+
+void initOled() {
+  const OledPins cands[] = {
+    {OLED_SDA, OLED_SCL, OLED_RST, true},   // laut Board-Version
+    {4, 15, 16, true},                      // Heltec V1/V2
+    {17, 18, 21, true},                     // Heltec V3
+    {5, 4, -1, false},                      // verbreitete Nachbauten (Wemos/Lolin-Stil)
+    {21, 22, -1, false},                    // Standard-I2C des ESP32
+    {4, 15, -1, false},
+  };
+  OledPins use = cands[0];
+  uint8_t addr = 0x3C;
+  for (auto &c : cands) {
+    if (c.sda == 17 && !HELTEC_V3) continue;   // Pins 17/18 gibt es nur am S3 sinnvoll
+    if (probeOled(c, addr)) { use = c; break; }
+  }
+  oledPtr = new U8G2_SSD1306_128X64_NONAME_F_HW_I2C(U8G2_R0, use.rst < 0 ? U8X8_PIN_NONE : use.rst, use.scl, use.sda);
+  oled.setI2CAddress(addr * 2);
+}
 Preferences prefs;
 
 // ---------- Daten ----------
@@ -519,9 +557,8 @@ void ensureWifi() {
 // ---------- Setup / Loop ----------
 void setup() {
   Serial.begin(115200);
-  pinMode(VEXT_PIN, OUTPUT);
-  digitalWrite(VEXT_PIN, LOW);   // Vext an: versorgt das OLED
-  delay(50);
+  delay(200);
+  initOled();
   pinMode(PRG_PIN, INPUT_PULLUP);
   if (EXTERNAL_BUTTON_PIN >= 0) pinMode(EXTERNAL_BUTTON_PIN, INPUT_PULLUP);
 
