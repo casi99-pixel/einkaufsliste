@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<!-- Einkaufsliste Version 1.5.1 -->
+<!-- Einkaufsliste Version 1.5.2 -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Einkaufsliste</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -180,8 +180,8 @@ aside{position:sticky;top:20px}
   <div class="opts">
     <label><input type="checkbox" id="onlyOpen" checked> Nur offene Artikel drucken</label>
     <label><input type="checkbox" id="withMsg" checked> Nachricht mitdrucken</label>
-    <label>Schwärze <input type="range" id="energy" min="1" max="12" value="5"></label>
-    <label title="Pause pro Pixelzeile. Höher = langsamer, aber sicherer">Sendetempo <input type="range" id="speed" min="5" max="40" value="20" style="direction:rtl"></label>
+    <label>Schwärze <input type="range" id="energy" min="1" max="12" value="1"></label>
+    <label title="Pause pro Pixelzeile. Höher = langsamer, aber sicherer">Sendetempo <input type="range" id="speed" min="5" max="40" value="5" style="direction:rtl"></label>
   </div>
   <button id="print" disabled>Drucken</button>
   <button id="printMsg" disabled>Nur Nachricht drucken</button>
@@ -194,7 +194,7 @@ aside{position:sticky;top:20px}
 
 <script>
 {
-const VERSION='1.5.1';
+const VERSION='1.5.2';
 document.getElementById('ver').textContent='v'+VERSION;
 const W=384, U=h=>'0000'+h+'-0000-1000-8000-00805f9b34fb', SVC_ADV=U('af30'), SVC=U('ae30'), CH_W=U('ae01'), CH_N=U('ae02');
 const $=id=>document.getElementById(id);
