@@ -28,7 +28,7 @@
 #include "config.example.h"
 #endif
 
-static const char *FW_VERSION = "1.2.1";
+static const char *FW_VERSION = "1.2.2";
 
 // ---------- Board-Pins ----------
 #if HELTEC_V3
@@ -125,11 +125,11 @@ void setStatus(const String &s) {
 }
 
 // ---------- GitHub ----------
-bool githubGet(const String &url, JsonDocument &doc, JsonDocument &filter, int &code, bool useEtag) {
+bool githubGet(const String &url, JsonDocument &doc, JsonDocument &filter, int &code, bool useEtag, bool buffered = false) {
   WiFiClientSecure client;
   client.setInsecure();  // Hinweis: kein Zertifikatsabgleich
   HTTPClient http;
-  http.useHTTP10(true);  // kein Chunked-Encoding, damit der Stream direkt geparst werden kann
+  if (!buffered) http.useHTTP10(true);  // Stream-Parsing nur ohne Chunked-Encoding
   http.setTimeout(15000);
   if (!http.begin(client, url)) { code = -1; return false; }
   http.addHeader("Accept", "application/vnd.github+json");
@@ -142,7 +142,14 @@ bool githubGet(const String &url, JsonDocument &doc, JsonDocument &filter, int &
   bool ok = false;
   if (code == 200) {
     if (useEtag) etag = http.header("ETag");
-    DeserializationError err = deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter));
+    DeserializationError err;
+    if (buffered) {
+      String body = http.getString();   // komplette Antwort laden (robuster als der TLS-Stream)
+      Serial.printf("Antwort: %u Bytes\n", (unsigned)body.length());
+      err = deserializeJson(doc, body, DeserializationOption::Filter(filter));
+    } else {
+      err = deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter));
+    }
     ok = !err;
     if (err) Serial.printf("JSON-Fehler: %s\n", err.c_str());
   }
@@ -187,7 +194,7 @@ bool fetchList() {
   filter["files"][GIST_FILE]["content"] = true;
   JsonDocument doc;
   int code;
-  bool ok = githubGet("https://api.github.com/gists/" + gistId, doc, filter, code, true);
+  bool ok = githubGet("https://api.github.com/gists/" + gistId, doc, filter, code, true, true);
   if (code == 304) { time(&lastSync); return false; }   // unveraendert (zaehlt nicht gegen das Limit)
   if (!ok) {
     setStatus(code == 401 ? "Token ungueltig" : "Sync-Fehler " + String(code));
