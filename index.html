@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<!-- Einkaufsliste Version 1.3.0 -->
+<!-- Einkaufsliste Version 1.3.1 -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Einkaufsliste</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -183,7 +183,7 @@ aside{position:sticky;top:20px}
 
 <script>
 {
-const VERSION='1.3.0';
+const VERSION='1.3.1';
 document.getElementById('ver').textContent='v'+VERSION;
 const W=384, U=h=>'0000'+h+'-0000-1000-8000-00805f9b34fb', SVC_ADV=U('af30'), SVC=U('ae30'), CH_W=U('ae01'), CH_N=U('ae02');
 const $=id=>document.getElementById(id);
@@ -316,7 +316,8 @@ async function send(bytes){
 }
 
 function status(msg,err){$('status').textContent=msg;$('status').className=err?'err':''}
-function updatePrintBtn(){$('print').disabled=$('printMsg').disabled=!chr||busy}
+function updatePrintBtn(){$('print').disabled=!chr||busy;$('printMsg').disabled=busy||(!chr&&!hasSync())}
+function hasSync(){try{return !!(token&&gistId)}catch(e){return false}}
 function setConn(on){$('dot').className='dot'+(on?' on':'');$('connTxt').textContent=on?'X5 verbunden':'Drucker verbinden';updatePrintBtn()}
 
 $('conn').onclick=async()=>{
@@ -370,7 +371,13 @@ async function doPrint(mode){
   setTimeout(()=>$('prog').style.width='0',1500);
 }
 $('print').onclick=()=>doPrint();
-$('printMsg').onclick=()=>{if(!msg.t.trim()){status('Es gibt noch keine Nachricht.',true);return}doPrint('msg')};
+$('printMsg').onclick=()=>{
+  if(!msg.t.trim()){status('Es gibt noch keine Nachricht.',true);return}
+  if(chr){doPrint('msg');return}
+  // ohne Bluetooth-Verbindung: Auftrag an den ESP32
+  if(hasSync()){printJob={id:newId(),at:now(),msgOnly:true,withMsg:true,onlyOpen:true};jobPending=true;status('Sende Nachricht an den ESP32 …');schedulePush();return}
+  status('Bitte zuerst den Drucker verbinden oder Sync einrichten.',true);
+};
 // Nachricht bearbeiten
 function showMsg(){if(document.activeElement!==$('msg'))$('msg').value=msg.t;$('msgCount').textContent=msg.t.length+' / 500'}
 $('msg').oninput=()=>{msg={t:$('msg').value,u:now()};$('msgCount').textContent=msg.t.length+' / 500';saveMsg();drawReceipt();schedulePush()};
@@ -412,7 +419,7 @@ async function gh(path,opt={}){
   if(!r.ok){const e=new Error(r.status===401?'Token ungültig oder abgelaufen':r.status===403||r.status===404?'Token hat keine Gist-Berechtigung':'GitHub-Fehler '+r.status);e.status=r.status;throw e}
   return r.json();
 }
-function syncState(kind,txt){$('espPrint').hidden=!(token&&gistId);$('sdot').className='dot'+(kind==='ok'?' on':kind==='warn'?' warn':'');$('syncTxt').textContent=txt}
+function syncState(kind,txt){$('espPrint').hidden=!(token&&gistId);updatePrintBtn();$('sdot').className='dot'+(kind==='ok'?' on':kind==='warn'?' warn':'');$('syncTxt').textContent=txt}
 function merge(a,b){
   const m=new Map();
   for(const i of [...a,...b]){const o=m.get(i.id);if(!o||i.u>o.u)m.set(i.id,i)}

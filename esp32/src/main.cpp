@@ -28,7 +28,7 @@
 #include "config.example.h"
 #endif
 
-static const char *FW_VERSION = "1.3.0";
+static const char *FW_VERSION = "1.3.1";
 
 // ---------- Board-Pins ----------
 #if HELTEC_V3
@@ -223,7 +223,7 @@ bool findGist() {
   return false;
 }
 
-void printList(bool onlyOpen, bool withMsg = true);
+void printList(bool onlyOpen, bool withMsg = true, bool msgOnly = false);
 
 // Holt die Liste. Liefert true, wenn sich etwas geaendert hat.
 bool fetchList() {
@@ -266,7 +266,7 @@ bool fetchList() {
       // nur frische Auftraege drucken (nicht alte nach einem Neustart)
       if (nowMs > 1.6e12 && nowMs - at < 120000.0) {
         drawDisplay();
-        printList(job["onlyOpen"] | true, job["withMsg"] | true);
+        printList(job["onlyOpen"] | true, job["withMsg"] | true, job["msgOnly"] | false);
       }
     }
   }
@@ -427,7 +427,9 @@ void sendCanvas(GFXcanvas1 &cv) {
   }
 }
 
-void printList(bool onlyOpen, bool withMsg) {
+void printList(bool onlyOpen, bool withMsg, bool msgOnly) {
+  if (msgOnly && !message.length()) { setStatus("Keine Nachricht"); return; }
+  if (msgOnly) withMsg = true;
   if (printing) return;
   printing = true;
   setStatus("Verbinde Drucker ...");
@@ -450,7 +452,7 @@ void printList(bool onlyOpen, bool withMsg) {
     cv.cp437(true);
     cv.setTextColor(1);
     cv.setTextSize(4);
-    const char *title = "Einkaufsliste";
+    const char *title = msgOnly ? "Nachricht" : "Einkaufsliste";
     cv.setCursor((384 - (int)strlen(title) * 24) / 2, 4);
     cv.print(title);
     static const char *WD[] = {"Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"};
@@ -470,6 +472,7 @@ void printList(bool onlyOpen, bool withMsg) {
   // Artikel
   int count = 0;
   for (auto &i : items) {
+    if (msgOnly) break;
     if (onlyOpen && i.d) continue;
     count++;
     auto lines = wrapText(toCp437(i.t), 16);   // Groesse 3 = 18 px pro Zeichen
@@ -493,7 +496,7 @@ void printList(bool onlyOpen, bool withMsg) {
     cv.print(q);
     sendCanvas(cv);
   }
-  if (!count) {
+  if (!count && !msgOnly) {
     GFXcanvas1 cv(384, 40);
     cv.fillScreen(0);
     cv.setTextColor(1);
