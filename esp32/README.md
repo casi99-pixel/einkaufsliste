@@ -6,7 +6,8 @@ Der Heltec verbindet sich mit dem WLAN, holt die Einkaufsliste aus demselben Git
 
 | Auslöser | Aktion |
 |---|---|
-| **PRG-Taste kurz** | offene Artikel drucken |
+| **PRG-Taste kurz** | offene Artikel der angezeigten Liste drucken |
+| **PRG-Taste doppelt** | zur nächsten Liste wechseln |
 | **PRG-Taste lang (2 s)** | Liste sofort neu laden |
 | Externer Taster (optional, zwischen Pin und GND) | wie PRG |
 | Web-App: **„Auf ESP32-Drucker drucken“** | Druckauftrag über den Gist. Der ESP32 druckt beim nächsten Abruf, standardmäßig nach höchstens 15 s. |
@@ -25,7 +26,7 @@ Mit der Arduino IDE: `src/main.cpp` als Sketch verwenden und diese Bibliotheken 
 
 ## Anzeige
 
-- Kopfzeile mit der Anzahl offener Artikel und dem WLAN-Status (`·` = verbunden, `!` = getrennt)
+- Kopfzeile mit dem Namen der Liste (`>` = es gibt weitere Listen) und der Anzahl offener Artikel. `!` steht für fehlendes WLAN.
 - Drei Artikel pro Seite, die Seiten blättern alle 4 s weiter
 - Statuszeile: Uhrzeit des letzten Abrufs, „Drucke …“, Fehlermeldungen
 

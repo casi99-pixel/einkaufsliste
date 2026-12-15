@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<!-- Einkaufsliste Version 1.3.2 -->
+<!-- Einkaufsliste Version 1.4.0 -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Einkaufsliste</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -79,6 +79,16 @@ dialog .row{justify-content:flex-end}
 #sMsg.err{color:var(--bad)}
 .save{background:var(--ink);color:var(--bg);border:0;font-weight:600}
 </style>
+<dialog id="ldlg"><div class="in">
+  <h2 id="lTitle">Neue Liste</h2>
+  <p id="lText" hidden></p>
+  <input type="text" id="lName" maxlength="40" placeholder="z. B. Drogerie" aria-label="Name der Liste">
+  <p id="lMsg" style="font-size:14px;color:var(--bad);min-height:1.2em"></p>
+  <div class="row">
+    <button id="lCancel" type="button">Abbrechen</button>
+    <button id="lOk" type="button" class="save">Anlegen</button>
+  </div>
+</div></dialog>
 <dialog id="dlg"><div class="in">
   <h2>Liste auf allen Geräten</h2>
   <p>Die Liste wird in einem nicht öffentlichen GitHub-Gist gespeichert. Dafür braucht jedes Gerät einmalig einen Zugangsschlüssel (Token):</p>
@@ -120,6 +130,25 @@ li .x{border:0;background:none;color:var(--mute);min-width:44px;padding:0;font-s
 </style>
 <main>
 <section>
+  <style>
+  .tabs{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;margin-bottom:10px;scrollbar-width:thin}
+  .tabs button{flex:none;border-radius:999px;min-height:40px;padding:0 14px;font-weight:600;font-size:15px;display:flex;align-items:center;gap:8px}
+  .tabs button[aria-selected=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+  .tabs .n{font-size:12px;font-weight:600;min-width:22px;height:22px;line-height:22px;border-radius:11px;background:var(--line);color:var(--ink);text-align:center;padding:0 6px}
+  .tabs button[aria-selected=true] .n{background:var(--acc);color:var(--acc-ink)}
+  .tabs #newList{border-style:dashed;font-weight:400}
+  .ltools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:16px}
+  .ltools h2{font:600 24px/1.15 "Inter Tight",Inter,sans-serif;margin:0 auto 0 0;overflow-wrap:anywhere}
+  .ltools button{min-height:36px;font-size:14px;padding:0 12px}
+  #lName{width:100%;min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 14px;font-size:16px}
+  .danger{background:var(--bad)!important;color:#fff!important;border:0!important;font-weight:600}
+  </style>
+  <div class="tabs" id="tabs" role="tablist" aria-label="Listen"></div>
+  <div class="ltools">
+    <h2 id="curName"></h2>
+    <button id="renList" type="button">Umbenennen</button>
+    <button id="delList" type="button">Liste löschen</button>
+  </div>
   <form id="f" autocomplete="off">
     <input type="number" id="qty" min="1" value="1" aria-label="Menge">
     <input type="text" id="item" placeholder="z. B. Milch" aria-label="Artikel" required>
@@ -183,7 +212,7 @@ aside{position:sticky;top:20px}
 
 <script>
 {
-const VERSION='1.3.2';
+const VERSION='1.4.0';
 document.getElementById('ver').textContent='v'+VERSION;
 const W=384, U=h=>'0000'+h+'-0000-1000-8000-00805f9b34fb', SVC_ADV=U('af30'), SVC=U('ae30'), CH_W=U('ae01'), CH_N=U('ae02');
 const $=id=>document.getElementById(id);
@@ -195,14 +224,21 @@ const now=()=>Date.now();
 const newId=()=>now().toString(36)+Math.random().toString(36).slice(2,7);
 try{items=JSON.parse(ls.get(KEY))||[]}catch(e){}
 // aeltere Eintraege (ohne Zeitstempel) anpassen
-items=items.map(i=>({id:String(i.id),t:i.t,q:i.q,d:!!i.d,u:i.u||1,del:!!i.del,...(i.s?{s:true}:{})}));
-if(!items.length&&!ls.get(KEY)) items=[['Milch',2],['Brot',1],['Äpfel',6]].map(([t,q])=>({id:newId(),t,q,d:false,u:1,del:false,s:true}));
-const save=()=>ls.set(KEY,JSON.stringify(items));
+items=items.map(i=>({id:String(i.id),l:i.l||'main',t:i.t,q:i.q,d:!!i.d,u:i.u||1,del:!!i.del,...(i.s?{s:true}:{})}));
+if(!items.length&&!ls.get(KEY)) items=[['Milch',2],['Brot',1],['Äpfel',6]].map(([t,q])=>({id:newId(),l:'main',t,q,d:false,u:1,del:false,s:true}));
+const KEY_LISTS='einkaufsliste.lists', KEY_CUR='einkaufsliste.cur';
+let lists=[];
+try{lists=JSON.parse(ls.get(KEY_LISTS))||[]}catch(e){}
+if(!lists.length) lists=[{id:'main',name:'Einkaufsliste',u:1,del:false}];
+let cur=ls.get(KEY_CUR)||'main';
+const liveLists=()=>lists.filter(l=>!l.del).sort((a,b)=>a.id==='main'?-1:b.id==='main'?1:a.id<b.id?-1:1);
+const curList=()=>liveLists().find(l=>l.id===cur)||liveLists()[0];
+const save=()=>{ls.set(KEY,JSON.stringify(items));ls.set(KEY_LISTS,JSON.stringify(lists));ls.set(KEY_CUR,cur)};
 const KEY_MSG='einkaufsliste.msg';
 let msg={t:'',u:0};
 try{msg=JSON.parse(ls.get(KEY_MSG))||msg}catch(e){}
 const saveMsg=()=>ls.set(KEY_MSG,JSON.stringify(msg));
-const live=()=>items.filter(i=>!i.del);
+const live=(lid=curList().id)=>items.filter(i=>!i.del&&i.l===lid);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 const SUG=['Milch','Brot','Eier','Butter','Käse','Äpfel','Bananen','Tomaten','Nudeln','Reis','Kaffee','Joghurt','Toilettenpapier','Spülmittel'];
@@ -212,7 +248,7 @@ $('chips').onclick=e=>{const s=e.target.dataset.s;if(s)addItem(s,1)};
 function addItem(t,q){
   t=t.trim(); if(!t) return;
   const ex=live().find(i=>i.t.toLowerCase()===t.toLowerCase()&&!i.d);
-  if(ex){ex.q+=q;ex.u=now()} else items.push({id:newId(),t,q,d:false,u:now(),del:false});
+  if(ex){ex.q+=q;ex.u=now()} else items.push({id:newId(),l:curList().id,t,q,d:false,u:now(),del:false});
   commit();
 }
 function commit(){save();render();schedulePush()}
@@ -228,7 +264,54 @@ $('clrAll').onclick=()=>{const l=live();snapshot(l);remove(l);commit()};
 $('undo').onclick=()=>{if(!undoStack)return;const t=now();undoStack.forEach(id=>{const i=byId(id);if(i){i.del=false;i.u=t}});undoStack=null;$('undo').disabled=true;commit()};
 $('onlyOpen').onchange=render;
 
+/* ---------- Listen verwalten ---------- */
+let lMode='new';
+function openListDlg(mode){
+  lMode=mode;const c=curList();
+  $('lMsg').textContent='';
+  $('lName').hidden=mode==='del';$('lText').hidden=mode!=='del';
+  $('lOk').className='save'+(mode==='del'?' danger':'');
+  if(mode==='new'){$('lTitle').textContent='Neue Liste';$('lName').value='';$('lOk').textContent='Anlegen'}
+  if(mode==='ren'){$('lTitle').textContent='Liste umbenennen';$('lName').value=c.name;$('lOk').textContent='Speichern'}
+  if(mode==='del'){$('lTitle').textContent='Liste löschen?';const n=live().length;$('lText').textContent=`„${c.name}“ mit ${n} Artikel${n===1?'':'n'} wird auf allen Geräten gelöscht.`;$('lOk').textContent='Löschen'}
+  $('ldlg').showModal();
+  if(mode!=='del')setTimeout(()=>$('lName').focus(),50);
+}
+$('tabs').onclick=e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.id==='newList'){openListDlg('new');return}
+  cur=b.dataset.l;save();render();
+  b.scrollIntoView({block:'nearest',inline:'nearest'});
+};
+$('renList').onclick=()=>openListDlg('ren');
+$('delList').onclick=()=>openListDlg('del');
+$('lCancel').onclick=()=>$('ldlg').close();
+$('lName').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('lOk').click()}};
+$('lOk').onclick=()=>{
+  const name=$('lName').value.trim(),t=now();
+  if(lMode!=='del'){
+    if(!name){$('lMsg').textContent='Bitte einen Namen eingeben.';return}
+    if(liveLists().some(l=>l.name.toLowerCase()===name.toLowerCase()&&(lMode==='new'||l.id!==cur))){$('lMsg').textContent='Diesen Namen gibt es schon.';return}
+  }
+  if(lMode==='new'){const l={id:newId(),name,u:t,del:false};lists.push(l);cur=l.id}
+  if(lMode==='ren'){const l=curList();l.name=name;l.u=t}
+  if(lMode==='del'){
+    const l=curList();if(liveLists().length<2)return;
+    l.del=true;l.u=t;live(l.id).forEach(i=>{i.del=true;i.u=t});
+    undoStack=null;$('undo').disabled=true;
+    cur=liveLists()[0].id;
+  }
+  $('ldlg').close();commit();
+};
+
+function renderTabs(){
+  const L=liveLists(),c=curList();cur=c.id;
+  $('tabs').innerHTML=L.map(l=>`<button type="button" role="tab" data-l="${esc(l.id)}" aria-selected="${l.id===c.id}">${esc(l.name)}<span class="n">${live(l.id).filter(i=>!i.d).length}</span></button>`).join('')+'<button type="button" id="newList">+ Neue Liste</button>';
+  $('curName').textContent=c.name;
+  $('delList').disabled=L.length<2;
+}
 function render(){
+  renderTabs();
   const items=live();
   $('list').innerHTML=items.length?items.map(i=>`<li data-id="${i.id}" class="${i.d?'done':''}"><input type="checkbox" ${i.d?'checked':''} aria-label="erledigt"><span class="t">${esc(i.t)}</span><span class="q">${i.q}×</span><button class="x" aria-label="löschen">×</button></li>`).join(''):'<li class="empty">Die Liste ist leer.</li>';
   drawReceipt();
@@ -258,8 +341,11 @@ function drawReceipt(mode){
   cv.height=h;
   ctx.fillStyle='#fff';ctx.fillRect(0,0,W,h);ctx.fillStyle='#000';ctx.strokeStyle='#000';
   let y=24;
-  ctx.font=`600 40px "Inter Tight",${F}`;ctx.textBaseline='top';ctx.textAlign='center';
-  ctx.fillText(msgOnly?'Nachricht':'Einkaufsliste',W/2,y);y+=46;
+  const title=msgOnly?'Nachricht':curList().name;
+  let fs=40;ctx.font=`600 ${fs}px "Inter Tight",${F}`;
+  while(fs>22&&ctx.measureText(title).width>W-16){fs-=2;ctx.font=`600 ${fs}px "Inter Tight",${F}`}
+  ctx.textBaseline='top';ctx.textAlign='center';
+  ctx.fillText(title,W/2,y+(40-fs)/2);y+=46;
   const d=new Date();
   ctx.font=`400 20px ${F}`;
   ctx.fillText(d.toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long'}),W/2,y);y+=30;
@@ -375,7 +461,7 @@ $('printMsg').onclick=()=>{
   if(!msg.t.trim()){status('Es gibt noch keine Nachricht.',true);return}
   if(chr){doPrint('msg');return}
   // ohne Bluetooth-Verbindung: Auftrag an den ESP32
-  if(hasSync()){printJob={id:newId(),at:now(),msgOnly:true,withMsg:true,onlyOpen:true};jobPending=true;status('Sende Nachricht an den ESP32 …');schedulePush();return}
+  if(hasSync()){printJob={id:newId(),at:now(),listId:curList().id,listName:curList().name,msgOnly:true,withMsg:true,onlyOpen:true};jobPending=true;status('Sende Nachricht an den ESP32 …');schedulePush();return}
   status('Bitte zuerst den Drucker verbinden oder Sync einrichten.',true);
 };
 // Nachricht bearbeiten
@@ -433,7 +519,7 @@ async function findOrCreateGist(){
     if(g) return g.id;
     if(list.length<100) break;
   }
-  const g=await gh('/gists',{method:'POST',body:JSON.stringify({description:GIST_DESC,public:false,files:{[GIST_FILE]:{content:JSON.stringify({v:1,items})}}})});
+  const g=await gh('/gists',{method:'POST',body:JSON.stringify({description:GIST_DESC,public:false,files:{[GIST_FILE]:{content:JSON.stringify({v:2,lists,items})}}})});
   return g.id;
 }
 async function readRemote(){
@@ -441,7 +527,7 @@ async function readRemote(){
   const f=g.files[GIST_FILE];
   let c=f?.content||'{}';
   if(f?.truncated) c=await (await fetch(f.raw_url,{cache:'no-store'})).text();
-  try{const o=JSON.parse(c);return {items:(o.items||[]).map(i=>({...i,id:String(i.id)})),print:o.print||null,msg:o.msg||null}}catch(e){return {items:[],print:null,msg:null}}
+  try{const o=JSON.parse(c);return {lists:o.lists||[],items:(o.items||[]).map(i=>({...i,id:String(i.id),l:i.l||'main'})),print:o.print||null,msg:o.msg||null}}catch(e){return {lists:[],items:[],print:null,msg:null}}
 }
 async function sync(){
   if(!token||!gistId||syncing) return;
@@ -455,12 +541,12 @@ async function sync(){
     const msgChanged=(r.msg?.u||0)!==msg.u;   // lokal neuer -> hochladen
     // unveraenderte Beispielartikel nicht in eine bestehende Liste mischen
     if(remote.length) items=items.filter(i=>!(i.s&&i.u===1));
-    const merged=merge(items,remote);
-    const changed=JSON.stringify(merged)!==JSON.stringify(merge(remote,[]));
-    items=merged;save();render();
+    const merged=merge(items,remote), mergedL=merge(lists,r.lists);
+    const changed=JSON.stringify(merged)!==JSON.stringify(merge(remote,[]))||JSON.stringify(mergedL)!==JSON.stringify(merge(r.lists,[]));
+    items=merged;lists=mergedL;save();render();
     if(changed||dirty||msgChanged){
       dirty=false;
-      await gh('/gists/'+gistId,{method:'PATCH',body:JSON.stringify({files:{[GIST_FILE]:{content:JSON.stringify({v:1,items,msg,...(printJob?{print:printJob}:{})})}}})});
+      await gh('/gists/'+gistId,{method:'PATCH',body:JSON.stringify({files:{[GIST_FILE]:{content:JSON.stringify({v:2,lists,items,msg,...(printJob?{print:printJob}:{})})}}})});
       if(jobPending){jobPending=false;status('Druckauftrag an den ESP32 gesendet. Er druckt in den nächsten Sekunden.')}
     }
     syncState('ok','Synchron · '+new Date().toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'}));
@@ -482,7 +568,7 @@ $('sSave').onclick=async()=>{
     $('dlg').close();
   }catch(e){token=ls.get(KEY_TOK);gistId=ls.get(KEY_GIST);$('sMsg').className='err';$('sMsg').textContent=e.message}
 };
-$('espPrint').onclick=()=>{printJob={id:newId(),at:now(),onlyOpen:$('onlyOpen').checked,withMsg:$('withMsg').checked};jobPending=true;status('Sende Druckauftrag …');schedulePush()};
+$('espPrint').onclick=()=>{printJob={id:newId(),at:now(),listId:curList().id,listName:curList().name,onlyOpen:$('onlyOpen').checked,withMsg:$('withMsg').checked};jobPending=true;status('Sende Druckauftrag …');schedulePush()};
 // regelmaessig und beim Zurueckkehren in die App abgleichen
 setInterval(()=>{if(document.visibilityState==='visible')sync()},20000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')sync()});

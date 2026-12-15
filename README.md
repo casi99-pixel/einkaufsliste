@@ -9,6 +9,10 @@ Web-App für eine Einkaufsliste, die per Knopfdruck auf einem Bluetooth-Thermodr
 
 Dann auf „Drucker verbinden“ klicken, **X5** wählen und „Drucken“ drücken.
 
+## Mehrere Listen
+
+Über die Reiter oben legst du weitere Listen an, z. B. „Drogerie“ oder „Baumarkt“. Mit „Umbenennen“ und „Liste löschen“ verwaltest du die gerade geöffnete Liste. Gedruckt wird immer die geöffnete Liste, ihr Name steht als Überschrift auf dem Bon.
+
 ## Liste auf allen Geräten
 
 Über „Sync einrichten“ wird die Liste in einem nicht öffentlichen GitHub-Gist gespeichert. Dafür braucht jedes Gerät einen Fine-grained Token, der nur die Berechtigung **Gists: Read and write** hat. Der Token bleibt im Browser des jeweiligen Geräts und wird nur an api.github.com gesendet.

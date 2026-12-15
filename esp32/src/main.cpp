@@ -19,6 +19,7 @@
 #include <Adafruit_GFX.h>
 #include <NimBLEDevice.h>
 #include <vector>
+#include <algorithm>
 #include <time.h>
 
 #if __has_include("config.h")
@@ -28,7 +29,7 @@
 #include "config.example.h"
 #endif
 
-static const char *FW_VERSION = "1.3.2";
+static const char *FW_VERSION = "1.4.0";
 
 // ---------- Board-Pins ----------
 #if HELTEC_V3
@@ -87,7 +88,14 @@ void initOled() {
 Preferences prefs;
 
 // ---------- Daten ----------
+struct ListInfo {
+  String id;
+  String name;
+};
+std::vector<ListInfo> lists;       // nur nicht geloeschte Listen, "main" zuerst
+String curListId = "main";         // Liste auf dem Display / fuer die Taste
 struct Item {
+  String l;                        // Listen-ID
   String t;
   int q;
   bool d;
@@ -109,10 +117,25 @@ static const char *GIST_DESC = "einkaufsliste-x5 (Daten der Einkaufslisten-App)"
 static const char *GIST_FILE = "einkaufsliste.json";
 
 // ---------- Anzeige ----------
+const ListInfo &curList() {
+  for (auto &l : lists) if (l.id == curListId) return l;
+  static ListInfo fallback{"main", "Einkaufsliste"};
+  return lists.empty() ? fallback : lists[0];
+}
+
 std::vector<const Item *> openItems() {
   std::vector<const Item *> v;
-  for (auto &i : items) if (!i.d) v.push_back(&i);
+  const String &lid = curList().id;
+  for (auto &i : items) if (!i.d && i.l == lid) v.push_back(&i);
   return v;
+}
+
+void nextList() {
+  if (lists.size() < 2) return;
+  size_t k = 0;
+  for (size_t j = 0; j < lists.size(); j++) if (lists[j].id == curList().id) k = j;
+  curListId = lists[(k + 1) % lists.size()].id;
+  prefs.putString("list", curListId);
 }
 
 void drawDisplay() {
@@ -120,10 +143,18 @@ void drawDisplay() {
   oled.clearBuffer();
   oled.setFont(u8g2_font_6x12_tf);
   // Kopfzeile
-  char head[32];
-  snprintf(head, sizeof(head), "Einkauf: %u offen", (unsigned)open.size());
-  oled.drawUTF8(0, 10, head);
-  oled.drawUTF8(116, 10, WiFi.status() == WL_CONNECTED ? "\xC2\xB7" : "!");
+  // Listenname links, Anzahl offener Artikel rechts
+  char cnt[12];
+  snprintf(cnt, sizeof(cnt), "%u%s", (unsigned)open.size(), WiFi.status() == WL_CONNECTED ? "" : " !");
+  int cw = oled.getUTF8Width(cnt);
+  String name = curList().name;
+  if (lists.size() > 1) name += " >";   // Hinweis: es gibt weitere Listen (Doppelklick)
+  while (oled.getUTF8Width(name.c_str()) > 124 - cw && name.length() > 1) {
+    name.remove(name.length() - 1);
+    while (name.length() && (name[name.length() - 1] & 0xC0) == 0x80) name.remove(name.length() - 1);
+  }
+  oled.drawUTF8(0, 10, name.c_str());
+  oled.drawUTF8(128 - cw, 10, cnt);
   oled.drawHLine(0, 13, 128);
 
   const int perPage = 3;
@@ -223,7 +254,7 @@ bool findGist() {
   return false;
 }
 
-void printList(bool onlyOpen, bool withMsg = true, bool msgOnly = false);
+void printList(bool onlyOpen, bool withMsg = true, bool msgOnly = false, const String &listId = "");
 
 // Holt die Liste. Liefert true, wenn sich etwas geaendert hat.
 bool fetchList() {
@@ -245,10 +276,22 @@ bool fetchList() {
   JsonDocument list;
   if (deserializeJson(list, content)) { setStatus("Liste unlesbar"); return false; }
 
+  lists.clear();
+  for (JsonObject l : list["lists"].as<JsonArray>()) {
+    if (l["del"] | false) continue;
+    lists.push_back({String((const char *)(l["id"] | "")), String((const char *)(l["name"] | "Liste"))});
+  }
+  if (lists.empty()) lists.push_back({"main", "Einkaufsliste"});   // altes Format ohne Listen
+  std::sort(lists.begin(), lists.end(), [](const ListInfo &a, const ListInfo &b) {
+    if (a.id == "main") return b.id != "main";
+    if (b.id == "main") return false;
+    return a.id < b.id;
+  });
+
   items.clear();
   for (JsonObject i : list["items"].as<JsonArray>()) {
     if (i["del"] | false) continue;
-    items.push_back({String((const char *)(i["t"] | "")), i["q"] | 1, i["d"] | false});
+    items.push_back({String((const char *)(i["l"] | "main")), String((const char *)(i["t"] | "")), i["q"] | 1, i["d"] | false});
   }
   message = (const char *)(list["msg"]["t"] | "");
   message.trim();
@@ -266,7 +309,7 @@ bool fetchList() {
       // nur frische Auftraege drucken (nicht alte nach einem Neustart)
       if (nowMs > 1.6e12 && nowMs - at < 120000.0) {
         drawDisplay();
-        printList(job["onlyOpen"] | true, job["withMsg"] | true, job["msgOnly"] | false);
+        printList(job["onlyOpen"] | true, job["withMsg"] | true, job["msgOnly"] | false, String((const char *)(job["listId"] | "")));
       }
     }
   }
@@ -427,7 +470,11 @@ void sendCanvas(GFXcanvas1 &cv) {
   }
 }
 
-void printList(bool onlyOpen, bool withMsg, bool msgOnly) {
+void printList(bool onlyOpen, bool withMsg, bool msgOnly, const String &listId) {
+  // welche Liste? Auftrag aus der Web-App nennt sie, die Taste nimmt die angezeigte
+  String lid = listId.length() ? listId : curList().id;
+  String lname = "Einkaufsliste";
+  for (auto &l : lists) if (l.id == lid) lname = l.name;
   if (msgOnly && !message.length()) { setStatus("Keine Nachricht"); return; }
   if (msgOnly) withMsg = true;
   if (printing) return;
@@ -451,9 +498,12 @@ void printList(bool onlyOpen, bool withMsg, bool msgOnly) {
     cv.fillScreen(0);
     cv.cp437(true);
     cv.setTextColor(1);
-    cv.setTextSize(4);
-    const char *title = msgOnly ? "Nachricht" : "Einkaufsliste";
-    cv.setCursor((384 - (int)strlen(title) * 24) / 2, 4);
+    String title = toCp437(msgOnly ? String("Nachricht") : lname);
+    int ts = title.length() <= 16 ? 4 : 3;       // lange Namen kleiner
+    if (title.length() > 21) title = title.substring(0, 21);
+    cv.setTextSize(ts);
+    cv.setTextWrap(false);
+    cv.setCursor(max(0, (384 - (int)title.length() * 6 * ts) / 2), ts == 4 ? 4 : 10);
     cv.print(title);
     static const char *WD[] = {"Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"};
     time_t now = time(nullptr);
@@ -473,6 +523,7 @@ void printList(bool onlyOpen, bool withMsg, bool msgOnly) {
   int count = 0;
   for (auto &i : items) {
     if (msgOnly) break;
+    if (i.l != lid) continue;
     if (onlyOpen && i.d) continue;
     count++;
     auto lines = wrapText(toCp437(i.t), 16);   // Groesse 3 = 18 px pro Zeichen
@@ -552,7 +603,9 @@ struct Button {
   bool down = false;
   uint32_t since = 0;
   bool longDone = false;
+  uint32_t clickAt = 0;            // Zeitpunkt eines Klicks, der noch auf einen zweiten wartet
 };
+static const uint32_t DOUBLE_MS = 400;
 Button btns[2] = {{PRG_PIN}, {EXTERNAL_BUTTON_PIN}};
 
 void handleButtons() {
@@ -569,7 +622,20 @@ void handleButtons() {
     }
     if (!pressed && b.down) {
       b.down = false;
-      if (!b.longDone && now - b.since > 40) printList(true);
+      if (!b.longDone && now - b.since > 40) {
+        if (b.clickAt && now - b.clickAt < DOUBLE_MS) {   // Doppelklick: naechste Liste
+          b.clickAt = 0;
+          nextList();
+          page = 0;
+          setStatus(curList().name);
+        } else {
+          b.clickAt = now;                                // erst warten, ob ein zweiter Klick kommt
+        }
+      }
+    }
+    if (!b.down && b.clickAt && now - b.clickAt >= DOUBLE_MS) {   // Einzelklick: drucken
+      b.clickAt = 0;
+      printList(true);
     }
   }
 }
@@ -616,6 +682,7 @@ void setup() {
   prefs.begin("einkauf", false);
   if (!gistId.length()) gistId = prefs.getString("gist", "");
   lastJobId = prefs.getString("job", "");
+  curListId = prefs.getString("list", "main");
 
   NimBLEDevice::init("");
   NimBLEDevice::setMTU(185);
