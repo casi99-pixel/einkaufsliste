@@ -1,0 +1,37 @@
+# ESP32-Drucker für die Einkaufsliste (Heltec WiFi Kit 32)
+
+Der Heltec verbindet sich mit dem WLAN, holt die Einkaufsliste aus demselben GitHub-Gist wie die Web-App, zeigt die offenen Artikel auf dem OLED und druckt sie auf den Bluetooth-Thermodrucker **X5**.
+
+## Drucken auslösen
+
+| Auslöser | Aktion |
+|---|---|
+| **PRG-Taste kurz** | offene Artikel drucken |
+| **PRG-Taste lang (2 s)** | Liste sofort neu laden |
+| Externer Taster (optional, zwischen Pin und GND) | wie PRG |
+| Web-App: **„Auf ESP32-Drucker drucken“** | Druckauftrag über den Gist. Der ESP32 druckt beim nächsten Abruf, standardmäßig nach höchstens 15 s. |
+
+Aufträge, die älter als 2 Minuten sind, werden ignoriert. So druckt der ESP32 nach einem Neustart keine alten Aufträge.
+
+## Einrichten (PlatformIO)
+
+1. `include/config.example.h` nach `include/config.h` kopieren und WLAN, Token und Druckername eintragen. Es ist derselbe Token wie in der Web-App, er braucht nur „Gists: Read and write“.
+2. Board wählen:
+   - **V3** (ESP32-S3, aktuelles Modell): `pio run -e heltec_v3 -t upload`
+   - **V2**: `pio run -e heltec_v2 -t upload`
+3. Optional zum Mitlesen: `pio device monitor`
+
+Mit der Arduino IDE: `src/main.cpp` als Sketch verwenden und diese Bibliotheken installieren: NimBLE-Arduino (1.4.x), U8g2, ArduinoJson (7.x), Adafruit GFX. Board „Heltec WiFi Kit 32 (V3)“ bzw. „(V2)“ wählen und `config.h` neben den Sketch legen.
+
+## Anzeige
+
+- Kopfzeile mit der Anzahl offener Artikel und dem WLAN-Status (`·` = verbunden, `!` = getrennt)
+- Drei Artikel pro Seite, die Seiten blättern alle 4 s weiter
+- Statuszeile: Uhrzeit des letzten Abrufs, „Drucke …“, Fehlermeldungen
+
+## Hinweise
+
+- Der ESP32 verbindet sich nur während des Drucks mit dem X5. Danach ist der Drucker wieder frei für Mac und iPhone.
+- Beim ersten Druck sucht er den Drucker per Bluetooth-Scan und merkt sich danach dessen Adresse.
+- Die HTTPS-Verbindung zu GitHub prüft das Zertifikat nicht (`setInsecure`). Für ein Heimnetz-Projekt ist das üblich, für mehr Sicherheit kann man das GitHub-Root-Zertifikat hinterlegen.
+- Bei unsauberem Druck `ROW_DELAY_MS` erhöhen, bei zu blassem Druck `PRINT_ENERGY` erhöhen.

@@ -18,3 +18,7 @@ Dann auf „Drucker verbinden“ klicken, **X5** wählen und „Drucken“ drüc
 - Eine einzelne `index.html`, ohne Build-Schritt und ohne Server.
 - Drucken über Web Bluetooth: Service `0xAE30`, Schreiben auf `0xAE01`, Rückmeldungen über `0xAE02`. Pakete im Format `51 78 | Befehl | 00 | Länge | Daten | CRC8 | FF`.
 - Ein Bon ist 384 Pixel breit, 1 Bit pro Pixel, das linke Pixel steht im niedrigsten Bit.
+
+## ESP32-Drucker (Heltec WiFi Kit 32)
+
+Im Ordner [`esp32/`](esp32/) liegt eine Firmware, mit der ein Heltec WiFi Kit 32 die Liste anzeigt und druckt: per Taste am Gerät oder per Button „Auf ESP32-Drucker drucken“ in der Web-App.

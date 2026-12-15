@@ -1,0 +1,559 @@
+/*
+ * Einkaufslisten-Drucker fuer Heltec WiFi Kit 32 (V3 oder V2)
+ *
+ * - holt die Einkaufsliste aus dem GitHub-Gist der Web-App
+ * - zeigt die offenen Artikel auf dem OLED
+ * - druckt per PRG-Taste (oder externem Taster) oder per Auftrag aus der Web-App
+ *   auf den Bluetooth-Thermodrucker "X5" (Cat-Printer-Protokoll)
+ *
+ * PRG kurz drücken  = offene Artikel drucken
+ * PRG lang (2 s)    = Liste sofort neu laden
+ */
+#include <Arduino.h>
+#include <WiFi.h>
+#include <WiFiClientSecure.h>
+#include <HTTPClient.h>
+#include <ArduinoJson.h>
+#include <Preferences.h>
+#include <U8g2lib.h>
+#include <Adafruit_GFX.h>
+#include <NimBLEDevice.h>
+#include <vector>
+#include <time.h>
+
+#if __has_include("config.h")
+#include "config.h"
+#else
+#warning "include/config.h fehlt - verwende config.example.h (bitte kopieren und anpassen)"
+#include "config.example.h"
+#endif
+
+static const char *FW_VERSION = "1.2.0";
+
+// ---------- Board-Pins ----------
+#if HELTEC_V3
+#define OLED_SDA 17
+#define OLED_SCL 18
+#define OLED_RST 21
+#define VEXT_PIN 36
+#else
+#define OLED_SDA 4
+#define OLED_SCL 15
+#define OLED_RST 16
+#define VEXT_PIN 21
+#endif
+#define PRG_PIN 0
+
+U8G2_SSD1306_128X64_NONAME_F_HW_I2C oled(U8G2_R0, OLED_RST, OLED_SCL, OLED_SDA);
+Preferences prefs;
+
+// ---------- Daten ----------
+struct Item {
+  String t;
+  int q;
+  bool d;
+};
+std::vector<Item> items;           // nur nicht geloeschte Artikel
+String gistId = GIST_ID;
+String etag;
+String lastJobId;                  // zuletzt ausgefuehrter Druckauftrag
+String statusLine = "Start ...";
+uint32_t statusUntil = 0;           // Meldung so lange stehen lassen
+bool printing = false;
+bool forceFetch = true;
+uint32_t lastFetch = 0, lastPage = 0;
+int page = 0;
+time_t lastSync = 0;
+
+static const char *GIST_DESC = "einkaufsliste-x5 (Daten der Einkaufslisten-App)";
+static const char *GIST_FILE = "einkaufsliste.json";
+
+// ---------- Anzeige ----------
+std::vector<const Item *> openItems() {
+  std::vector<const Item *> v;
+  for (auto &i : items) if (!i.d) v.push_back(&i);
+  return v;
+}
+
+void drawDisplay() {
+  auto open = openItems();
+  oled.clearBuffer();
+  oled.setFont(u8g2_font_6x12_tf);
+  // Kopfzeile
+  char head[32];
+  snprintf(head, sizeof(head), "Einkauf: %u offen", (unsigned)open.size());
+  oled.drawUTF8(0, 10, head);
+  oled.drawUTF8(116, 10, WiFi.status() == WL_CONNECTED ? "\xC2\xB7" : "!");
+  oled.drawHLine(0, 13, 128);
+
+  const int perPage = 3;
+  int pages = max(1, (int)((open.size() + perPage - 1) / perPage));
+  if (page >= pages) page = 0;
+  if (open.empty()) {
+    oled.drawUTF8(0, 30, "Alles erledigt :)");
+  } else {
+    for (int k = 0; k < perPage; k++) {
+      int idx = page * perPage + k;
+      if (idx >= (int)open.size()) break;
+      String line = String(open[idx]->q) + "\xC3\x97 " + open[idx]->t;   // "2× Milch"
+      // auf Displaybreite kuerzen (UTF-8-sicher ueber Pixelbreite)
+      while (oled.getUTF8Width(line.c_str()) > 126 && line.length() > 3) {
+        line.remove(line.length() - 1);
+        while (line.length() && (line[line.length() - 1] & 0xC0) == 0x80) line.remove(line.length() - 1);
+      }
+      oled.drawUTF8(0, 26 + k * 12, line.c_str());
+    }
+    if (pages > 1) {
+      char p[8];
+      snprintf(p, sizeof(p), "%d/%d", page + 1, pages);
+      oled.drawUTF8(128 - oled.getUTF8Width(p), 62, p);
+    }
+  }
+  // Statuszeile
+  oled.drawHLine(0, 51, 128);
+  String s = statusLine;
+  while (oled.getUTF8Width(s.c_str()) > (pages > 1 ? 100 : 128) && s.length() > 3) s.remove(s.length() - 1);
+  oled.drawUTF8(0, 62, s.c_str());
+  oled.sendBuffer();
+}
+
+void setStatus(const String &s) {
+  statusLine = s;
+  statusUntil = millis() + 8000;
+  Serial.println(s);
+  drawDisplay();
+}
+
+// ---------- GitHub ----------
+bool githubGet(const String &url, JsonDocument &doc, JsonDocument &filter, int &code, bool useEtag) {
+  WiFiClientSecure client;
+  client.setInsecure();  // Hinweis: kein Zertifikatsabgleich
+  HTTPClient http;
+  http.useHTTP10(true);  // kein Chunked-Encoding, damit der Stream direkt geparst werden kann
+  http.setTimeout(15000);
+  if (!http.begin(client, url)) { code = -1; return false; }
+  http.addHeader("Accept", "application/vnd.github+json");
+  http.addHeader("Authorization", String("Bearer ") + GITHUB_TOKEN);
+  http.addHeader("User-Agent", "einkaufsliste-esp32");
+  if (useEtag && etag.length()) http.addHeader("If-None-Match", etag);
+  const char *hdrs[] = {"ETag"};
+  http.collectHeaders(hdrs, 1);
+  code = http.GET();
+  bool ok = false;
+  if (code == 200) {
+    if (useEtag) etag = http.header("ETag");
+    DeserializationError err = deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter));
+    ok = !err;
+    if (err) Serial.printf("JSON-Fehler: %s\n", err.c_str());
+  }
+  http.end();
+  return ok;
+}
+
+bool findGist() {
+  if (gistId.length()) return true;
+  for (int p = 1; p <= 5; p++) {
+    JsonDocument filter;
+    filter[0]["id"] = true;
+    filter[0]["description"] = true;
+    JsonDocument doc;
+    int code;
+    if (!githubGet("https://api.github.com/gists?per_page=100&page=" + String(p), doc, filter, code, false)) {
+      setStatus("GitHub-Fehler " + String(code));
+      return false;
+    }
+    JsonArray arr = doc.as<JsonArray>();
+    for (JsonObject g : arr) {
+      if (String((const char *)(g["description"] | "")) == GIST_DESC) {
+        gistId = (const char *)g["id"];
+        prefs.putString("gist", gistId);
+        return true;
+      }
+    }
+    if (arr.size() < 100) break;
+  }
+  setStatus("Liste nicht gefunden");
+  return false;
+}
+
+void printList(bool onlyOpen);
+
+// Holt die Liste. Liefert true, wenn sich etwas geaendert hat.
+bool fetchList() {
+  if (WiFi.status() != WL_CONNECTED) return false;
+  if (!findGist()) return false;
+
+  JsonDocument filter;
+  filter["files"][GIST_FILE]["content"] = true;
+  JsonDocument doc;
+  int code;
+  bool ok = githubGet("https://api.github.com/gists/" + gistId, doc, filter, code, true);
+  if (code == 304) { time(&lastSync); return false; }   // unveraendert (zaehlt nicht gegen das Limit)
+  if (!ok) {
+    setStatus(code == 401 ? "Token ungueltig" : "Sync-Fehler " + String(code));
+    if (code == 404) { gistId = ""; prefs.remove("gist"); }
+    return false;
+  }
+  const char *content = doc["files"][GIST_FILE]["content"] | "{}";
+  JsonDocument list;
+  if (deserializeJson(list, content)) { setStatus("Liste unlesbar"); return false; }
+
+  items.clear();
+  for (JsonObject i : list["items"].as<JsonArray>()) {
+    if (i["del"] | false) continue;
+    items.push_back({String((const char *)(i["t"] | "")), i["q"] | 1, i["d"] | false});
+  }
+  time(&lastSync);
+
+  // Druckauftrag aus der Web-App?
+  JsonObject job = list["print"];
+  if (!job.isNull()) {
+    String id = (const char *)(job["id"] | "");
+    double at = job["at"] | 0.0;                    // ms seit 1970
+    double nowMs = (double)time(nullptr) * 1000.0;
+    if (id.length() && id != lastJobId) {
+      lastJobId = id;
+      prefs.putString("job", id);
+      // nur frische Auftraege drucken (nicht alte nach einem Neustart)
+      if (nowMs > 1.6e12 && nowMs - at < 120000.0) {
+        drawDisplay();
+        printList(job["onlyOpen"] | true);
+      }
+    }
+  }
+  return true;
+}
+
+// ---------- Drucker (Cat-Printer-Protokoll) ----------
+static const NimBLEUUID SVC_ADV("af30"), SVC("ae30"), CH_W("ae01"), CH_N("ae02");
+NimBLEClient *ble = nullptr;
+NimBLERemoteCharacteristic *chW = nullptr;
+volatile bool bleBusyPause = false;
+
+uint8_t crc8(const uint8_t *d, size_t n) {
+  uint8_t c = 0;
+  for (size_t i = 0; i < n; i++) {
+    c ^= d[i];
+    for (int b = 0; b < 8; b++) c = (c & 0x80) ? (uint8_t)((c << 1) ^ 0x07) : (uint8_t)(c << 1);
+  }
+  return c;
+}
+
+void bleWrite(const uint8_t *data, size_t len) {
+  while (bleBusyPause) delay(5);
+  size_t chunk = ble ? max(20, (int)ble->getMTU() - 3) : 20;
+  for (size_t o = 0; o < len; o += chunk) {
+    chW->writeValue(data + o, min(chunk, len - o), false);
+  }
+}
+
+void sendCmd(uint8_t cmd, const uint8_t *data, uint16_t len) {
+  uint8_t buf[8 + 64];
+  buf[0] = 0x51; buf[1] = 0x78; buf[2] = cmd; buf[3] = 0;
+  buf[4] = len & 0xFF; buf[5] = len >> 8;
+  memcpy(buf + 6, data, len);
+  buf[6 + len] = crc8(data, len);
+  buf[7 + len] = 0xFF;
+  bleWrite(buf, 8 + len);
+}
+
+void sendCmd1(uint8_t cmd, uint8_t v) { sendCmd(cmd, &v, 1); }
+void sendCmd16(uint8_t cmd, uint16_t v) { uint8_t d[2] = {(uint8_t)(v & 0xFF), (uint8_t)(v >> 8)}; sendCmd(cmd, d, 2); }
+
+void onNotify(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
+  // Flusskontrolle: 51 78 AE 01 01 00 10 .. = Pause, .. 00 .. = weiter
+  if (n >= 7 && d[2] == 0xAE) bleBusyPause = (d[6] == 0x10);
+}
+
+bool connectPrinter() {
+  String addr = prefs.getString("printer", "");
+  ble = NimBLEDevice::createClient();
+  ble->setConnectTimeout(8);
+  bool ok = false;
+  if (addr.length()) ok = ble->connect(NimBLEAddress(std::string(addr.c_str()), prefs.getUChar("ptype", 0)));
+  if (!ok) {
+    setStatus("Suche Drucker ...");
+    NimBLEScan *scan = NimBLEDevice::getScan();
+    scan->setActiveScan(true);
+    NimBLEScanResults res = scan->start(6, false);
+    for (int i = 0; i < res.getCount() && !ok; i++) {
+      NimBLEAdvertisedDevice dev = res.getDevice(i);
+      if (dev.getName() == PRINTER_NAME || dev.isAdvertisingService(SVC_ADV)) {
+        ok = ble->connect(&dev);
+        if (ok) {
+          prefs.putString("printer", dev.getAddress().toString().c_str());
+          prefs.putUChar("ptype", dev.getAddress().getType());
+        }
+      }
+    }
+    scan->clearResults();
+  }
+  if (!ok) { setStatus("Drucker nicht gefunden"); return false; }
+  NimBLERemoteService *svc = ble->getService(SVC);
+  if (!svc) { setStatus("Drucker: Dienst fehlt"); return false; }
+  chW = svc->getCharacteristic(CH_W);
+  NimBLERemoteCharacteristic *chN = svc->getCharacteristic(CH_N);
+  if (chN && chN->canNotify()) chN->subscribe(true, onNotify);
+  return chW != nullptr;
+}
+
+void disconnectPrinter() {
+  if (ble) {
+    if (ble->isConnected()) ble->disconnect();
+    NimBLEDevice::deleteClient(ble);
+  }
+  ble = nullptr;
+  chW = nullptr;
+  bleBusyPause = false;
+}
+
+// UTF-8 -> Codepage 437 (Zeichensatz der eingebauten GFX-Schrift, mit Umlauten)
+String toCp437(const String &s) {
+  String o;
+  for (size_t i = 0; i < s.length(); i++) {
+    uint8_t c = s[i];
+    if (c < 0x80) { o += (char)c; continue; }
+    if (c == 0xC3 && i + 1 < s.length()) {
+      uint8_t n = s[++i];
+      switch (n) {
+        case 0xA4: o += (char)0x84; break;  // ä
+        case 0xB6: o += (char)0x94; break;  // ö
+        case 0xBC: o += (char)0x81; break;  // ü
+        case 0x84: o += (char)0x8E; break;  // Ä
+        case 0x96: o += (char)0x99; break;  // Ö
+        case 0x9C: o += (char)0x9A; break;  // Ü
+        case 0x9F: o += (char)0xE1; break;  // ß
+        case 0xA9: o += (char)0x82; break;  // é
+        case 0xA8: o += (char)0x8A; break;  // è
+        default: o += '?';
+      }
+      continue;
+    }
+    // andere Mehrbyte-Zeichen ueberspringen
+    while (i + 1 < s.length() && ((uint8_t)s[i + 1] & 0xC0) == 0x80) i++;
+    o += '?';
+  }
+  return o;
+}
+
+std::vector<String> wrapText(const String &s, size_t maxChars) {
+  std::vector<String> lines;
+  String cur;
+  int start = 0;
+  while (start <= (int)s.length()) {
+    int sp = s.indexOf(' ', start);
+    if (sp < 0) sp = s.length();
+    String w = s.substring(start, sp);
+    while (w.length() > maxChars) {               // ueberlange Woerter hart trennen
+      if (cur.length()) { lines.push_back(cur); cur = ""; }
+      lines.push_back(w.substring(0, maxChars));
+      w = w.substring(maxChars);
+    }
+    String test = cur.length() ? cur + " " + w : w;
+    if (test.length() <= maxChars) cur = test;
+    else { lines.push_back(cur); cur = w; }
+    start = sp + 1;
+  }
+  if (cur.length()) lines.push_back(cur);
+  return lines;
+}
+
+// Sendet einen gerenderten Streifen Zeile fuer Zeile an den Drucker
+void sendCanvas(GFXcanvas1 &cv) {
+  const uint8_t *buf = cv.getBuffer();
+  const int bpr = 384 / 8;
+  uint8_t row[bpr];
+  for (int y = 0; y < cv.height(); y++) {
+    for (int b = 0; b < bpr; b++) {
+      uint8_t v = buf[y * bpr + b];
+      // GFX: hoechstes Bit = linkes Pixel; Drucker: niedrigstes Bit = linkes Pixel
+      v = (v & 0xF0) >> 4 | (v & 0x0F) << 4;
+      v = (v & 0xCC) >> 2 | (v & 0x33) << 2;
+      v = (v & 0xAA) >> 1 | (v & 0x55) << 1;
+      row[b] = v;
+    }
+    sendCmd(0xA2, row, bpr);
+    delay(ROW_DELAY_MS);
+  }
+}
+
+void printList(bool onlyOpen) {
+  if (printing) return;
+  printing = true;
+  setStatus("Verbinde Drucker ...");
+  if (!connectPrinter()) { disconnectPrinter(); printing = false; return; }
+  setStatus("Drucke ...");
+
+  static const uint8_t LATTICE_ON[] = {0xAA, 0x55, 0x17, 0x38, 0x44, 0x5F, 0x5F, 0x5F, 0x44, 0x38, 0x2C};
+  static const uint8_t LATTICE_OFF[] = {0xAA, 0x55, 0x17, 0, 0, 0, 0, 0, 0, 0, 0x17};
+  sendCmd1(0xA3, 0x00); delay(20);
+  sendCmd1(0xA4, 0x32); delay(20);
+  sendCmd(0xA6, LATTICE_ON, sizeof(LATTICE_ON)); delay(20);
+  sendCmd16(0xAF, PRINT_ENERGY); delay(20);
+  sendCmd1(0xBE, 0x00); delay(20);
+  sendCmd1(0xBD, 32); delay(20);
+
+  // Kopf
+  {
+    GFXcanvas1 cv(384, 72);
+    cv.fillScreen(0);
+    cv.cp437(true);
+    cv.setTextColor(1);
+    cv.setTextSize(4);
+    const char *title = "Einkaufsliste";
+    cv.setCursor((384 - (int)strlen(title) * 24) / 2, 4);
+    cv.print(title);
+    static const char *WD[] = {"Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"};
+    time_t now = time(nullptr);
+    struct tm t;
+    localtime_r(&now, &t);
+    char date[40];
+    if (now > 1600000000) snprintf(date, sizeof(date), "%s, %02d.%02d.%04d", WD[t.tm_wday], t.tm_mday, t.tm_mon + 1, t.tm_year + 1900);
+    else date[0] = 0;
+    cv.setTextSize(2);
+    cv.setCursor((384 - (int)strlen(date) * 12) / 2, 42);
+    cv.print(date);
+    for (int x = 8; x < 376; x += 14) cv.fillRect(x, 66, 8, 3, 1);
+    sendCanvas(cv);
+  }
+
+  // Artikel
+  int count = 0;
+  for (auto &i : items) {
+    if (onlyOpen && i.d) continue;
+    count++;
+    auto lines = wrapText(toCp437(i.t), 16);   // Groesse 3 = 18 px pro Zeichen
+    int h = lines.size() * 26 + 10;
+    GFXcanvas1 cv(384, h);
+    cv.fillScreen(0);
+    cv.cp437(true);
+    cv.setTextColor(1);
+    cv.setTextWrap(false);
+    // Kaestchen
+    cv.drawRect(8, 4, 22, 22, 1);
+    cv.drawRect(9, 5, 20, 20, 1);
+    if (i.d) { cv.drawLine(12, 15, 18, 21, 1); cv.drawLine(18, 21, 26, 8, 1); }
+    cv.setTextSize(3);
+    for (size_t k = 0; k < lines.size(); k++) {
+      cv.setCursor(40, 6 + k * 26);
+      cv.print(lines[k]);
+    }
+    String q = String(i.q) + "x";
+    cv.setCursor(384 - 6 - q.length() * 18, 6);
+    cv.print(q);
+    sendCanvas(cv);
+  }
+  if (!count) {
+    GFXcanvas1 cv(384, 40);
+    cv.fillScreen(0);
+    cv.setTextColor(1);
+    cv.setTextSize(2);
+    cv.setCursor(10, 10);
+    cv.print("(nichts offen)");
+    sendCanvas(cv);
+  }
+
+  sendCmd16(0xA1, 160); delay(80);   // ca. 2 cm Vorschub
+  sendCmd(0xA6, LATTICE_OFF, sizeof(LATTICE_OFF));
+  delay(1500);                       // Drucker fertig werden lassen
+  disconnectPrinter();
+  printing = false;
+  setStatus("Gedruckt (" + String(count) + ")");
+}
+
+// ---------- Taster ----------
+struct Button {
+  int pin;
+  bool down = false;
+  uint32_t since = 0;
+  bool longDone = false;
+};
+Button btns[2] = {{PRG_PIN}, {EXTERNAL_BUTTON_PIN}};
+
+void handleButtons() {
+  for (auto &b : btns) {
+    if (b.pin < 0) continue;
+    bool pressed = digitalRead(b.pin) == LOW;
+    uint32_t now = millis();
+    if (pressed && !b.down) { b.down = true; b.since = now; b.longDone = false; }
+    if (pressed && b.down && !b.longDone && now - b.since > 2000) {
+      b.longDone = true;
+      setStatus("Lade Liste ...");
+      etag = "";
+      forceFetch = true;
+    }
+    if (!pressed && b.down) {
+      b.down = false;
+      if (!b.longDone && now - b.since > 40) printList(true);
+    }
+  }
+}
+
+// ---------- WLAN ----------
+void ensureWifi() {
+  static uint32_t lastTry = 0;
+  if (WiFi.status() == WL_CONNECTED) return;
+  if (millis() - lastTry < 10000 && lastTry) return;
+  lastTry = millis();
+  setStatus("WLAN ...");
+  WiFi.mode(WIFI_STA);
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  for (int i = 0; i < 40 && WiFi.status() != WL_CONNECTED; i++) delay(250);
+  if (WiFi.status() == WL_CONNECTED) {
+    setStatus(WiFi.localIP().toString());
+    configTzTime("CET-1CEST,M3.5.0,M10.5.0/3", "pool.ntp.org", "time.nist.gov");
+    forceFetch = true;
+  } else {
+    setStatus("WLAN fehlt");
+  }
+}
+
+// ---------- Setup / Loop ----------
+void setup() {
+  Serial.begin(115200);
+  pinMode(VEXT_PIN, OUTPUT);
+  digitalWrite(VEXT_PIN, LOW);   // Vext an: versorgt das OLED
+  delay(50);
+  pinMode(PRG_PIN, INPUT_PULLUP);
+  if (EXTERNAL_BUTTON_PIN >= 0) pinMode(EXTERNAL_BUTTON_PIN, INPUT_PULLUP);
+
+  oled.begin();
+  oled.enableUTF8Print();
+  setStatus(String("Einkaufsliste v") + FW_VERSION);
+
+  prefs.begin("einkauf", false);
+  if (!gistId.length()) gistId = prefs.getString("gist", "");
+  lastJobId = prefs.getString("job", "");
+
+  NimBLEDevice::init("");
+  NimBLEDevice::setMTU(185);
+
+  ensureWifi();
+}
+
+void loop() {
+  ensureWifi();
+  handleButtons();
+
+  if (!printing && (forceFetch || millis() - lastFetch > POLL_SECONDS * 1000UL)) {
+    forceFetch = false;
+    lastFetch = millis();
+    bool changed = fetchList();
+    if (changed || lastSync) {
+      struct tm t;
+      if (lastSync && localtime_r(&lastSync, &t) && (int32_t)(millis() - statusUntil) > 0) {
+        char s[24];
+        snprintf(s, sizeof(s), "Sync %02d:%02d", t.tm_hour, t.tm_min);
+        statusLine = s;
+      }
+      drawDisplay();
+    }
+  }
+
+  if (millis() - lastPage > 4000) {   // Seiten durchblaettern
+    lastPage = millis();
+    page++;
+    drawDisplay();
+  }
+  delay(10);
+}

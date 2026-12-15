@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<!-- Einkaufsliste Version 1.1.0 -->
+<!-- Einkaufsliste Version 1.2.0 -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Einkaufsliste</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -141,6 +141,8 @@ aside{position:sticky;top:20px}
 .opts{display:grid;gap:10px;margin:16px 0}
 .opts label{display:flex;align-items:center;gap:10px;font-size:15px}
 .opts input[type=range]{flex:1;accent-color:var(--acc)}
+#espPrint{width:100%;margin-top:8px;font-weight:600}
+#espPrint[hidden]{display:none}
 #print{width:100%;min-height:56px;background:var(--acc);color:var(--acc-ink);border:0;font-weight:600;font-size:18px}
 #status{margin:10px 0 0;font-size:14px;color:var(--mute);min-height:1.5em}
 #status.err{color:var(--bad)}
@@ -156,6 +158,7 @@ aside{position:sticky;top:20px}
     <label title="Pause pro Pixelzeile. Höher = langsamer, aber sicherer">Sendetempo <input type="range" id="speed" min="5" max="40" value="20" style="direction:rtl"></label>
   </div>
   <button id="print" disabled>Drucken</button>
+  <button id="espPrint" hidden>Auf ESP32-Drucker drucken</button>
   <div class="bar"><i id="prog"></i></div>
   <p id="status"></p>
   <p class="hint">Drucken geht in Chrome oder Edge am Mac/PC und auf dem iPhone im Browser Bluefy (Web Bluetooth). Funprint und andere Apps vorher schließen.</p>
@@ -164,7 +167,7 @@ aside{position:sticky;top:20px}
 
 <script>
 {
-const VERSION='1.1.0';
+const VERSION='1.2.0';
 document.getElementById('ver').textContent='v'+VERSION;
 const W=384, U=h=>'0000'+h+'-0000-1000-8000-00805f9b34fb', SVC_ADV=U('af30'), SVC=U('ae30'), CH_W=U('ae01'), CH_N=U('ae02');
 const $=id=>document.getElementById(id);
@@ -358,14 +361,14 @@ if(isIOS&&!hasBT){
 }
 
 /* ---------- Sync ueber GitHub-Gist ---------- */
-let token=ls.get(KEY_TOK), gistId=ls.get(KEY_GIST), pushTimer=null, syncing=false, dirty=false;
+let token=ls.get(KEY_TOK), gistId=ls.get(KEY_GIST), pushTimer=null, syncing=false, dirty=false, printJob=null, jobPending=false;
 const API='https://api.github.com';
 async function gh(path,opt={}){
   const r=await fetch(API+path,{...opt,headers:{'Accept':'application/vnd.github+json','Authorization':'Bearer '+token,...(opt.body?{'Content-Type':'application/json'}:{})},cache:'no-store'});
   if(!r.ok){const e=new Error(r.status===401?'Token ungültig oder abgelaufen':r.status===403||r.status===404?'Token hat keine Gist-Berechtigung':'GitHub-Fehler '+r.status);e.status=r.status;throw e}
   return r.json();
 }
-function syncState(kind,txt){$('sdot').className='dot'+(kind==='ok'?' on':kind==='warn'?' warn':'');$('syncTxt').textContent=txt}
+function syncState(kind,txt){$('espPrint').hidden=!(token&&gistId);$('sdot').className='dot'+(kind==='ok'?' on':kind==='warn'?' warn':'');$('syncTxt').textContent=txt}
 function merge(a,b){
   const m=new Map();
   for(const i of [...a,...b]){const o=m.get(i.id);if(!o||i.u>o.u)m.set(i.id,i)}
@@ -387,13 +390,15 @@ async function readRemote(){
   const f=g.files[GIST_FILE];
   let c=f?.content||'{}';
   if(f?.truncated) c=await (await fetch(f.raw_url,{cache:'no-store'})).text();
-  try{return (JSON.parse(c).items||[]).map(i=>({...i,id:String(i.id)}))}catch(e){return []}
+  try{const o=JSON.parse(c);return {items:(o.items||[]).map(i=>({...i,id:String(i.id)})),print:o.print||null}}catch(e){return {items:[],print:null}}
 }
 async function sync(){
   if(!token||!gistId||syncing) return;
   syncing=true;
   try{
-    const remote=await readRemote();
+    const r=await readRemote(), remote=r.items;
+    // juengsten Druckauftrag behalten (lokal oder aus dem Gist)
+    if(r.print&&(!printJob||r.print.at>printJob.at)) printJob=r.print;
     // unveraenderte Beispielartikel nicht in eine bestehende Liste mischen
     if(remote.length) items=items.filter(i=>!(i.s&&i.u===1));
     const merged=merge(items,remote);
@@ -401,7 +406,8 @@ async function sync(){
     items=merged;save();render();
     if(changed||dirty){
       dirty=false;
-      await gh('/gists/'+gistId,{method:'PATCH',body:JSON.stringify({files:{[GIST_FILE]:{content:JSON.stringify({v:1,items})}}})});
+      await gh('/gists/'+gistId,{method:'PATCH',body:JSON.stringify({files:{[GIST_FILE]:{content:JSON.stringify({v:1,items,...(printJob?{print:printJob}:{})})}}})});
+      if(jobPending){jobPending=false;status('Druckauftrag an den ESP32 gesendet. Er druckt in den nächsten Sekunden.')}
     }
     syncState('ok','Synchron · '+new Date().toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'}));
   }catch(e){syncState('warn','Sync-Fehler');status('Sync: '+e.message,true)}
@@ -422,6 +428,7 @@ $('sSave').onclick=async()=>{
     $('dlg').close();
   }catch(e){token=ls.get(KEY_TOK);gistId=ls.get(KEY_GIST);$('sMsg').className='err';$('sMsg').textContent=e.message}
 };
+$('espPrint').onclick=()=>{printJob={id:newId(),at:now(),onlyOpen:$('onlyOpen').checked};jobPending=true;status('Sende Druckauftrag …');schedulePush()};
 // regelmaessig und beim Zurueckkehren in die App abgleichen
 setInterval(()=>{if(document.visibilityState==='visible')sync()},20000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')sync()});
