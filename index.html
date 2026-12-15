@@ -138,7 +138,7 @@ aside{position:sticky;top:20px}
 
 <script>
 {
-const W=384, SVC_ADV=0xaf30, SVC=0xae30, CH_W=0xae01, CH_N=0xae02;
+const W=384, U=h=>'0000'+h+'-0000-1000-8000-00805f9b34fb', SVC_ADV=U('af30'), SVC=U('ae30'), CH_W=U('ae01'), CH_N=U('ae02');
 const $=id=>document.getElementById(id);
 const KEY='einkaufsliste.v1', KEY_TOK='einkaufsliste.token', KEY_GIST='einkaufsliste.gist';
 const GIST_DESC='einkaufsliste-x5 (Daten der Einkaufslisten-App)', GIST_FILE='einkaufsliste.json';
@@ -258,7 +258,13 @@ $('conn').onclick=async()=>{
   if(!navigator.bluetooth){status('Dieser Browser kann kein Web Bluetooth. Bitte Chrome oder Edge am Mac/PC nutzen.',true);return}
   try{
     status('Drucker auswählen …');
-    dev=await navigator.bluetooth.requestDevice({filters:[{namePrefix:'X5'},{services:[SVC_ADV]}],optionalServices:[SVC,SVC_ADV]});
+    try{
+      dev=await navigator.bluetooth.requestDevice({filters:[{namePrefix:'X5'},{services:[SVC_ADV]}],optionalServices:[SVC,SVC_ADV]});
+    }catch(e){
+      // manche Browser (z. B. Bluefy) kommen mit Filtern nicht klar: dann alle Geraete anzeigen
+      if(e.name==='NotFoundError') throw e;
+      dev=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:[SVC,SVC_ADV]});
+    }
     dev.addEventListener('gattserverdisconnected',()=>{chr=null;setConn(false);status('Verbindung getrennt.')});
     const srv=await dev.gatt.connect();
     const s=await srv.getPrimaryService(SVC);
