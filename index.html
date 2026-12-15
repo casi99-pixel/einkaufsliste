@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<!-- Einkaufsliste Version 1.2.0 -->
+<!-- Einkaufsliste Version 1.3.0 -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Einkaufsliste</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -132,6 +132,20 @@ li .x{border:0;background:none;color:var(--mute);min-width:44px;padding:0;font-s
     <button id="clrAll">Liste leeren</button>
     <button id="undo" disabled>Rückgängig</button>
   </div>
+
+  <style>
+  .msgbox{margin-top:28px}
+  .msgbox label{display:block;font:600 20px/1.2 "Inter Tight",Inter,sans-serif;margin-bottom:8px}
+  #msg{width:100%;min-height:96px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:12px 14px;font:16px/1.45 Inter,system-ui,sans-serif;resize:vertical}
+  #msg:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+  .msgmeta{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;font-size:13px;color:var(--mute)}
+  .msgmeta button{font-size:14px}
+  </style>
+  <div class="msgbox">
+    <label for="msg">Nachricht</label>
+    <textarea id="msg" maxlength="500" placeholder="z. B. Pfandflaschen mitnehmen"></textarea>
+    <div class="msgmeta"><span id="msgCount">0 / 500</span><button id="msgClear" type="button">Nachricht löschen</button></div>
+  </div>
 </section>
 
 <style>
@@ -141,7 +155,7 @@ aside{position:sticky;top:20px}
 .opts{display:grid;gap:10px;margin:16px 0}
 .opts label{display:flex;align-items:center;gap:10px;font-size:15px}
 .opts input[type=range]{flex:1;accent-color:var(--acc)}
-#espPrint{width:100%;margin-top:8px;font-weight:600}
+#espPrint,#printMsg{width:100%;margin-top:8px;font-weight:600}
 #espPrint[hidden]{display:none}
 #print{width:100%;min-height:56px;background:var(--acc);color:var(--acc-ink);border:0;font-weight:600;font-size:18px}
 #status{margin:10px 0 0;font-size:14px;color:var(--mute);min-height:1.5em}
@@ -154,10 +168,12 @@ aside{position:sticky;top:20px}
   <div class="paper"><canvas id="cv" width="384" height="200" aria-label="Druckvorschau"></canvas></div>
   <div class="opts">
     <label><input type="checkbox" id="onlyOpen" checked> Nur offene Artikel drucken</label>
+    <label><input type="checkbox" id="withMsg" checked> Nachricht mitdrucken</label>
     <label>Schwärze <input type="range" id="energy" min="1" max="12" value="5"></label>
     <label title="Pause pro Pixelzeile. Höher = langsamer, aber sicherer">Sendetempo <input type="range" id="speed" min="5" max="40" value="20" style="direction:rtl"></label>
   </div>
   <button id="print" disabled>Drucken</button>
+  <button id="printMsg" disabled>Nur Nachricht drucken</button>
   <button id="espPrint" hidden>Auf ESP32-Drucker drucken</button>
   <div class="bar"><i id="prog"></i></div>
   <p id="status"></p>
@@ -167,7 +183,7 @@ aside{position:sticky;top:20px}
 
 <script>
 {
-const VERSION='1.2.0';
+const VERSION='1.3.0';
 document.getElementById('ver').textContent='v'+VERSION;
 const W=384, U=h=>'0000'+h+'-0000-1000-8000-00805f9b34fb', SVC_ADV=U('af30'), SVC=U('ae30'), CH_W=U('ae01'), CH_N=U('ae02');
 const $=id=>document.getElementById(id);
@@ -182,6 +198,10 @@ try{items=JSON.parse(ls.get(KEY))||[]}catch(e){}
 items=items.map(i=>({id:String(i.id),t:i.t,q:i.q,d:!!i.d,u:i.u||1,del:!!i.del,...(i.s?{s:true}:{})}));
 if(!items.length&&!ls.get(KEY)) items=[['Milch',2],['Brot',1],['Äpfel',6]].map(([t,q])=>({id:newId(),t,q,d:false,u:1,del:false,s:true}));
 const save=()=>ls.set(KEY,JSON.stringify(items));
+const KEY_MSG='einkaufsliste.msg';
+let msg={t:'',u:0};
+try{msg=JSON.parse(ls.get(KEY_MSG))||msg}catch(e){}
+const saveMsg=()=>ls.set(KEY_MSG,JSON.stringify(msg));
 const live=()=>items.filter(i=>!i.del);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -221,25 +241,31 @@ function wrap(ctx,text,max){
   for(const w of words){const t=cur?cur+' '+w:w;if(ctx.measureText(t).width<=max)cur=t;else{if(cur)out.push(cur);cur=w}}
   out.push(cur);return out;
 }
-function drawReceipt(){
+function drawReceipt(mode){
+  // mode: 'msg' = nur Nachricht, sonst Liste (+ Nachricht, wenn angehakt)
+  const msgOnly=mode==='msg';
   const cv=$('cv'),ctx=cv.getContext('2d');
-  const list=$('onlyOpen').checked?live().filter(i=>!i.d):live();
+  const list=msgOnly?[]:$('onlyOpen').checked?live().filter(i=>!i.d):live();
   const F='"Inter",system-ui,sans-serif';
   // Layout vorab berechnen
   ctx.font=`600 26px ${F}`;
   const rows=list.map(i=>{ctx.font=`600 26px ${F}`;return{i,lines:wrap(ctx,i.t,W-120)}});
-  const h=24+46+30+14+rows.reduce((s,r)=>s+r.lines.length*32+10,0)+(list.length?0:40)+40;
+  const showMsg=msg.t.trim()&&(msgOnly||$('withMsg').checked);
+  ctx.font=`400 24px ${F}`;
+  const mLines=showMsg?msg.t.trim().split('\n').flatMap(p=>p.trim()?wrap(ctx,p.trim(),W-32):['']):[];
+  const msgH=showMsg?(msgOnly?0:30)+(msgOnly?0:30)+mLines.length*30+10:0;
+  const h=24+46+30+14+(msgOnly?0:rows.reduce((s,r)=>s+r.lines.length*32+10,0)+(list.length?0:40))+msgH+40;
   cv.height=h;
   ctx.fillStyle='#fff';ctx.fillRect(0,0,W,h);ctx.fillStyle='#000';ctx.strokeStyle='#000';
   let y=24;
   ctx.font=`600 40px "Inter Tight",${F}`;ctx.textBaseline='top';ctx.textAlign='center';
-  ctx.fillText('Einkaufsliste',W/2,y);y+=46;
+  ctx.fillText(msgOnly?'Nachricht':'Einkaufsliste',W/2,y);y+=46;
   const d=new Date();
   ctx.font=`400 20px ${F}`;
   ctx.fillText(d.toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long'}),W/2,y);y+=30;
   ctx.lineWidth=3;ctx.setLineDash([8,6]);ctx.beginPath();ctx.moveTo(8,y);ctx.lineTo(W-8,y);ctx.stroke();ctx.setLineDash([]);y+=14;
   ctx.textAlign='left';
-  if(!list.length){ctx.font=`400 22px ${F}`;ctx.fillText('(nichts offen)',16,y);y+=40}
+  if(!list.length&&!msgOnly){ctx.font=`400 22px ${F}`;ctx.fillText('(nichts offen)',16,y);y+=40}
   for(const r of rows){
     ctx.lineWidth=3;ctx.strokeRect(12,y+3,24,24);
     if(r.i.d){ctx.beginPath();ctx.moveTo(16,y+15);ctx.lineTo(23,y+23);ctx.lineTo(33,y+7);ctx.stroke()}
@@ -247,6 +273,14 @@ function drawReceipt(){
     r.lines.forEach((l,k)=>ctx.fillText(l,48,y+k*32));
     ctx.textAlign='right';ctx.font=`400 24px ${F}`;ctx.fillText(r.i.q+'×',W-12,y+2);ctx.textAlign='left';
     y+=r.lines.length*32+10;
+  }
+  if(showMsg){
+    if(!msgOnly){
+      y+=6;ctx.lineWidth=3;ctx.setLineDash([8,6]);ctx.beginPath();ctx.moveTo(8,y);ctx.lineTo(W-8,y);ctx.stroke();ctx.setLineDash([]);y+=24;
+      ctx.font=`600 24px ${F}`;ctx.fillText('Nachricht:',16,y);y+=30;
+    }
+    ctx.font=`400 24px ${F}`;
+    for(const l of mLines){ctx.fillText(l,16,y);y+=30}
   }
   // auf 1 Bit bringen, damit die Vorschau genau dem Druck entspricht
   const img=ctx.getImageData(0,0,W,h),p=img.data;
@@ -282,7 +316,7 @@ async function send(bytes){
 }
 
 function status(msg,err){$('status').textContent=msg;$('status').className=err?'err':''}
-function updatePrintBtn(){$('print').disabled=!chr||busy}
+function updatePrintBtn(){$('print').disabled=$('printMsg').disabled=!chr||busy}
 function setConn(on){$('dot').className='dot'+(on?' on':'');$('connTxt').textContent=on?'X5 verbunden':'Drucker verbinden';updatePrintBtn()}
 
 $('conn').onclick=async()=>{
@@ -311,9 +345,10 @@ $('conn').onclick=async()=>{
   }
 };
 
-$('print').onclick=async()=>{
+async function doPrint(mode){
   if(!chr||busy)return;
   busy=true;updatePrintBtn();
+  drawReceipt(mode);
   const rows=bitmapRows(),energy=$('energy').value*0x1000;
   try{
     status('Drucke …');
@@ -331,8 +366,17 @@ $('print').onclick=async()=>{
     status('Gedruckt: '+rows.length+' Pixelzeilen.');
   }catch(e){status('Druck abgebrochen: '+e.message,true)}
   busy=false;updatePrintBtn();
+  if(mode==='msg')drawReceipt();   // Vorschau wieder auf die Liste
   setTimeout(()=>$('prog').style.width='0',1500);
-};
+}
+$('print').onclick=()=>doPrint();
+$('printMsg').onclick=()=>{if(!msg.t.trim()){status('Es gibt noch keine Nachricht.',true);return}doPrint('msg')};
+// Nachricht bearbeiten
+function showMsg(){if(document.activeElement!==$('msg'))$('msg').value=msg.t;$('msgCount').textContent=msg.t.length+' / 500'}
+$('msg').oninput=()=>{msg={t:$('msg').value,u:now()};$('msgCount').textContent=msg.t.length+' / 500';saveMsg();drawReceipt();schedulePush()};
+$('msgClear').onclick=()=>{msg={t:'',u:now()};saveMsg();showMsg();drawReceipt();schedulePush()};
+$('withMsg').onchange=()=>drawReceipt();
+showMsg();
 
 
 /* ---------- Browser-Pruefung: auf iOS nur Bluefy ---------- */
@@ -390,7 +434,7 @@ async function readRemote(){
   const f=g.files[GIST_FILE];
   let c=f?.content||'{}';
   if(f?.truncated) c=await (await fetch(f.raw_url,{cache:'no-store'})).text();
-  try{const o=JSON.parse(c);return {items:(o.items||[]).map(i=>({...i,id:String(i.id)})),print:o.print||null}}catch(e){return {items:[],print:null}}
+  try{const o=JSON.parse(c);return {items:(o.items||[]).map(i=>({...i,id:String(i.id)})),print:o.print||null,msg:o.msg||null}}catch(e){return {items:[],print:null,msg:null}}
 }
 async function sync(){
   if(!token||!gistId||syncing) return;
@@ -399,14 +443,17 @@ async function sync(){
     const r=await readRemote(), remote=r.items;
     // juengsten Druckauftrag behalten (lokal oder aus dem Gist)
     if(r.print&&(!printJob||r.print.at>printJob.at)) printJob=r.print;
+    // Nachricht: die neuere gewinnt
+    if(r.msg&&r.msg.u>msg.u){msg=r.msg;saveMsg();showMsg();drawReceipt()}
+    const msgChanged=(r.msg?.u||0)!==msg.u;   // lokal neuer -> hochladen
     // unveraenderte Beispielartikel nicht in eine bestehende Liste mischen
     if(remote.length) items=items.filter(i=>!(i.s&&i.u===1));
     const merged=merge(items,remote);
     const changed=JSON.stringify(merged)!==JSON.stringify(merge(remote,[]));
     items=merged;save();render();
-    if(changed||dirty){
+    if(changed||dirty||msgChanged){
       dirty=false;
-      await gh('/gists/'+gistId,{method:'PATCH',body:JSON.stringify({files:{[GIST_FILE]:{content:JSON.stringify({v:1,items,...(printJob?{print:printJob}:{})})}}})});
+      await gh('/gists/'+gistId,{method:'PATCH',body:JSON.stringify({files:{[GIST_FILE]:{content:JSON.stringify({v:1,items,msg,...(printJob?{print:printJob}:{})})}}})});
       if(jobPending){jobPending=false;status('Druckauftrag an den ESP32 gesendet. Er druckt in den nächsten Sekunden.')}
     }
     syncState('ok','Synchron · '+new Date().toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'}));
@@ -428,7 +475,7 @@ $('sSave').onclick=async()=>{
     $('dlg').close();
   }catch(e){token=ls.get(KEY_TOK);gistId=ls.get(KEY_GIST);$('sMsg').className='err';$('sMsg').textContent=e.message}
 };
-$('espPrint').onclick=()=>{printJob={id:newId(),at:now(),onlyOpen:$('onlyOpen').checked};jobPending=true;status('Sende Druckauftrag …');schedulePush()};
+$('espPrint').onclick=()=>{printJob={id:newId(),at:now(),onlyOpen:$('onlyOpen').checked,withMsg:$('withMsg').checked};jobPending=true;status('Sende Druckauftrag …');schedulePush()};
 // regelmaessig und beim Zurueckkehren in die App abgleichen
 setInterval(()=>{if(document.visibilityState==='visible')sync()},20000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')sync()});

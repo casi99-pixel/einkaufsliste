@@ -28,7 +28,7 @@
 #include "config.example.h"
 #endif
 
-static const char *FW_VERSION = "1.2.4";
+static const char *FW_VERSION = "1.3.0";
 
 // ---------- Board-Pins ----------
 #if HELTEC_V3
@@ -93,6 +93,7 @@ struct Item {
   bool d;
 };
 std::vector<Item> items;           // nur nicht geloeschte Artikel
+String message;                    // Nachricht aus der Web-App
 String gistId = GIST_ID;
 String etag;
 String lastJobId;                  // zuletzt ausgefuehrter Druckauftrag
@@ -222,7 +223,7 @@ bool findGist() {
   return false;
 }
 
-void printList(bool onlyOpen);
+void printList(bool onlyOpen, bool withMsg = true);
 
 // Holt die Liste. Liefert true, wenn sich etwas geaendert hat.
 bool fetchList() {
@@ -249,6 +250,8 @@ bool fetchList() {
     if (i["del"] | false) continue;
     items.push_back({String((const char *)(i["t"] | "")), i["q"] | 1, i["d"] | false});
   }
+  message = (const char *)(list["msg"]["t"] | "");
+  message.trim();
   time(&lastSync);
 
   // Druckauftrag aus der Web-App?
@@ -263,7 +266,7 @@ bool fetchList() {
       // nur frische Auftraege drucken (nicht alte nach einem Neustart)
       if (nowMs > 1.6e12 && nowMs - at < 120000.0) {
         drawDisplay();
-        printList(job["onlyOpen"] | true);
+        printList(job["onlyOpen"] | true, job["withMsg"] | true);
       }
     }
   }
@@ -424,7 +427,7 @@ void sendCanvas(GFXcanvas1 &cv) {
   }
 }
 
-void printList(bool onlyOpen) {
+void printList(bool onlyOpen, bool withMsg) {
   if (printing) return;
   printing = true;
   setStatus("Verbinde Drucker ...");
@@ -497,6 +500,37 @@ void printList(bool onlyOpen) {
     cv.setTextSize(2);
     cv.setCursor(10, 10);
     cv.print("(nichts offen)");
+    sendCanvas(cv);
+  }
+
+  // Nachricht
+  if (withMsg && message.length()) {
+    std::vector<String> lines;
+    String m = toCp437(message);
+    int start = 0;
+    while (start <= (int)m.length()) {                 // Absaetze einzeln umbrechen
+      int nl = m.indexOf('\n', start);
+      if (nl < 0) nl = m.length();
+      String par = m.substring(start, nl);
+      par.trim();
+      if (par.length()) { for (auto &l : wrapText(par, 30)) lines.push_back(l); }   // Groesse 2 = 12 px pro Zeichen
+      else lines.push_back("");
+      start = nl + 1;
+    }
+    GFXcanvas1 cv(384, 46 + lines.size() * 20 + 8);
+    cv.fillScreen(0);
+    cv.cp437(true);
+    cv.setTextColor(1);
+    cv.setTextWrap(false);
+    for (int x = 8; x < 376; x += 14) cv.fillRect(x, 6, 8, 3, 1);
+    cv.setTextSize(2);
+    cv.setCursor(12, 20);
+    cv.print("Nachricht:");
+    cv.drawLine(12, 38, 12 + 10 * 12, 38, 1);
+    for (size_t k = 0; k < lines.size(); k++) {
+      cv.setCursor(12, 46 + k * 20);
+      cv.print(lines[k]);
+    }
     sendCanvas(cv);
   }
 
