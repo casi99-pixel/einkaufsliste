@@ -28,7 +28,7 @@
 #include "config.example.h"
 #endif
 
-static const char *FW_VERSION = "1.3.1";
+static const char *FW_VERSION = "1.3.2";
 
 // ---------- Board-Pins ----------
 #if HELTEC_V3
@@ -516,11 +516,11 @@ void printList(bool onlyOpen, bool withMsg, bool msgOnly) {
       if (nl < 0) nl = m.length();
       String par = m.substring(start, nl);
       par.trim();
-      if (par.length()) { for (auto &l : wrapText(par, 30)) lines.push_back(l); }   // Groesse 2 = 12 px pro Zeichen
+      if (par.length()) { for (auto &l : wrapText(par, 20)) lines.push_back(l); }   // Groesse 3 = 18 px pro Zeichen
       else lines.push_back("");
       start = nl + 1;
     }
-    GFXcanvas1 cv(384, 46 + lines.size() * 20 + 8);
+    GFXcanvas1 cv(384, 46 + lines.size() * 28 + 8);
     cv.fillScreen(0);
     cv.cp437(true);
     cv.setTextColor(1);
@@ -530,8 +530,9 @@ void printList(bool onlyOpen, bool withMsg, bool msgOnly) {
     cv.setCursor(12, 20);
     cv.print("Nachricht:");
     cv.drawLine(12, 38, 12 + 10 * 12, 38, 1);
+    cv.setTextSize(3);
     for (size_t k = 0; k < lines.size(); k++) {
-      cv.setCursor(12, 46 + k * 20);
+      cv.setCursor(12, 46 + k * 28);
       cv.print(lines[k]);
     }
     sendCanvas(cv);
