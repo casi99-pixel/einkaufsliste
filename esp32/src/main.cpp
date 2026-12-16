@@ -43,7 +43,7 @@
 #endif
 #endif
 
-static const char *FW_VERSION = "1.7.0";
+static const char *FW_VERSION = "1.7.1";
 
 // ---------- Board-Pins ----------
 #if HELTEC_V3
@@ -260,6 +260,80 @@ bool githubGet(const String &url, JsonDocument &doc, JsonDocument &filter, int &
   return ok;
 }
 
+// Liest die Gist-Antwort Stueck fuer Stueck und behaelt nur den Wert von "content"
+// (die eigentliche Liste, wenige KB). Der Rest der Antwort (v. a. die lange Aenderungs-
+// historie) wird verworfen, so bleibt der Speicherbedarf klein.
+class ContentGrabber : public Stream {   // HTTPClient::writeToStream erwartet einen Stream
+ public:
+  String out;
+  bool done = false;
+  int available() override { return 0; }   // wird nur beschrieben, nie gelesen
+  int read() override { return -1; }
+  int peek() override { return -1; }
+  void flush() override {}
+  size_t write(uint8_t c) override { feed(c); return 1; }
+  size_t write(const uint8_t *b, size_t n) override { for (size_t i = 0; i < n; i++) feed(b[i]); return n; }
+ private:
+  const char *key = "\"content\"";
+  uint8_t ki = 0;
+  int st = 0;           // 0 Schluessel suchen, 1 ':' erwarten, 2 '"' erwarten, 3 Wert lesen
+  bool esc = false;
+  void feed(uint8_t c) {
+    if (done) return;
+    switch (st) {
+      case 0:
+        if (c == (uint8_t)key[ki]) { if (key[++ki] == 0) { st = 1; ki = 0; } }
+        else ki = (c == (uint8_t)key[0]) ? 1 : 0;
+        break;
+      case 1: if (c == ':') st = 2; else if (!isspace(c)) st = 0; break;
+      case 2: if (c == '"') { st = 3; out.reserve(4096); } else if (!isspace(c)) st = 0; break;
+      case 3:
+        if (esc) { esc = false; out += (char)c; }
+        else if (c == '\\') { esc = true; out += (char)c; }
+        else if (c == '"') done = true;
+        else out += (char)c;
+        break;
+    }
+  }
+};
+
+// Holt den Inhalt der Listen-Datei. code: HTTP-Status (304 = unveraendert)
+bool githubGetContent(const String &url, String &content, int &code) {
+  WiFiClientSecure client;
+  client.setInsecure();
+  HTTPClient http;
+  http.setTimeout(15000);
+  if (!http.begin(client, url)) { code = -1; return false; }
+  http.addHeader("Accept", "application/vnd.github+json");
+  http.addHeader("Authorization", String("Bearer ") + GITHUB_TOKEN);
+  http.addHeader("User-Agent", "einkaufsliste-esp32");
+  if (etag.length()) http.addHeader("If-None-Match", etag);
+  const char *hdrs[] = {"ETag"};
+  http.collectHeaders(hdrs, 1);
+  code = http.GET();
+  bool ok = false;
+  if (code == 200) {
+    ContentGrabber g;
+    int n = http.writeToStream(&g);   // kuemmert sich auch um Chunked-Encoding
+    Serial.printf("Antwort: %d Bytes, Liste: %u Bytes, freier Speicher: %u\n", n, (unsigned)g.out.length(), (unsigned)ESP.getFreeHeap());
+    if (g.done) {
+      // JSON-Escapes (\n, \", \u00e4 ...) aufloesen, indem der Wert als JSON-String geparst wird
+      JsonDocument sdoc;
+      String quoted;
+      quoted.reserve(g.out.length() + 2);
+      quoted += '"'; quoted += g.out; quoted += '"';
+      g.out = String();
+      if (!deserializeJson(sdoc, quoted)) {
+        content = sdoc.as<const char *>();
+        etag = http.header("ETag");
+        ok = true;
+      } else Serial.println("Inhalt nicht lesbar");
+    } else Serial.println("Inhalt nicht gefunden");
+  }
+  http.end();
+  return ok;
+}
+
 bool findGist() {
   if (gistId.length()) return true;
   for (int p = 1; p <= 5; p++) {
@@ -293,11 +367,9 @@ bool fetchList() {
   if (WiFi.status() != WL_CONNECTED) return false;
   if (!findGist()) { errSync = true; return false; }
 
-  JsonDocument filter;
-  filter["files"][GIST_FILE]["content"] = true;
-  JsonDocument doc;
+  String content;
   int code;
-  bool ok = githubGet("https://api.github.com/gists/" + gistId, doc, filter, code, true, true);
+  bool ok = githubGetContent("https://api.github.com/gists/" + gistId, content, code);
   if (code == 304) { time(&lastSync); errSync = false; flashUntil = millis() + 80; return false; }   // unveraendert (zaehlt nicht gegen das Limit)
   if (!ok) {
     errSync = true;
@@ -305,7 +377,6 @@ bool fetchList() {
     if (code == 404) { gistId = ""; prefs.remove("gist"); }
     return false;
   }
-  const char *content = doc["files"][GIST_FILE]["content"] | "{}";
   JsonDocument list;
   if (deserializeJson(list, content)) { setStatus("Liste unlesbar"); return false; }
 
