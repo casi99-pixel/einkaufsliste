@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<!-- Einkaufsliste Version 1.5.2 -->
+<!-- Einkaufsliste Version 1.6.0 -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Einkaufsliste</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -56,6 +56,17 @@ dialog .row{justify-content:flex-end}
 #sMsg.err{color:var(--bad)}
 .save{background:var(--ink);color:var(--bg);border:0;font-weight:600}
 </style>
+<dialog id="qdlg"><div class="in">
+  <h2 id="qTitle">Menge ändern</h2>
+  <div style="display:flex;gap:8px;margin:12px 0 18px">
+    <input type="number" id="qEdit" min="0" step="any" inputmode="decimal" aria-label="Menge" style="flex:1">
+    <select id="uEdit" aria-label="Einheit"><option value="Stk">Stk</option><option value="g">g</option><option value="kg">kg</option><option value="ml">ml</option><option value="l">l</option><option value="Pck">Pck</option></select>
+  </div>
+  <div class="row">
+    <button id="qCancel" type="button">Abbrechen</button>
+    <button id="qOk" type="button" class="save">Speichern</button>
+  </div>
+</div></dialog>
 <dialog id="ldlg"><div class="in">
   <h2 id="lTitle">Neue Liste</h2>
   <p id="lText" hidden></p>
@@ -86,8 +97,12 @@ dialog .row{justify-content:flex-end}
 <style>
 main{max-width:1100px;margin:0 auto;padding:24px 20px 48px;display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:28px;align-items:start}
 @media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
-form{display:flex;gap:8px}
-#qty{width:72px;text-align:center}
+form{display:flex;gap:8px;flex-wrap:wrap}
+#item{min-width:160px}
+select{min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 10px;font-size:16px}
+select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+#qty{width:80px;text-align:center}
+#unit{width:84px}
 input[type=text],input[type=number]{min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 14px;font-size:16px}
 #item{flex:1}
 #add{background:var(--ink);color:var(--bg);border:0;font-weight:600}
@@ -104,7 +119,8 @@ li:first-child{border-top:0}
 li input[type=checkbox]{width:22px;height:22px;accent-color:var(--ok);flex:none}
 li .t{flex:1;overflow-wrap:anywhere}
 li.done .t{text-decoration:line-through;color:var(--mute)}
-li .q{color:var(--mute);font-variant-numeric:tabular-nums;flex:none}
+li .q{color:var(--mute);font-variant-numeric:tabular-nums;flex:none;border:0;background:none;min-height:40px;padding:0 6px;border-radius:8px;font-size:15px}
+li .q:hover{background:var(--bg);color:var(--ink)}
 li .x{border:0;background:none;color:var(--mute);min-width:44px;padding:0;font-size:20px}
 .empty{padding:28px;text-align:center;color:var(--mute)}
 .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
@@ -132,7 +148,8 @@ li .x{border:0;background:none;color:var(--mute);min-width:44px;padding:0;font-s
     <button id="delList" type="button">Liste löschen</button>
   </div>
   <form id="f" autocomplete="off">
-    <input type="number" id="qty" min="1" value="1" aria-label="Menge">
+    <input type="number" id="qty" min="0" step="any" value="1" inputmode="decimal" aria-label="Menge">
+    <select id="unit" aria-label="Einheit"><option value="Stk">Stk</option><option value="g">g</option><option value="kg">kg</option><option value="ml">ml</option><option value="l">l</option><option value="Pck">Pck</option></select>
     <input type="text" id="item" placeholder="z. B. Milch" aria-label="Artikel" required>
     <button id="add">Hinzufügen</button>
   </form>
@@ -194,7 +211,7 @@ aside{position:sticky;top:20px}
 
 <script>
 {
-const VERSION='1.5.2';
+const VERSION='1.6.0';
 document.getElementById('ver').textContent='v'+VERSION;
 const W=384, U=h=>'0000'+h+'-0000-1000-8000-00805f9b34fb', SVC_ADV=U('af30'), SVC=U('ae30'), CH_W=U('ae01'), CH_N=U('ae02');
 const $=id=>document.getElementById(id);
@@ -206,8 +223,8 @@ const now=()=>Date.now();
 const newId=()=>now().toString(36)+Math.random().toString(36).slice(2,7);
 try{items=JSON.parse(ls.get(KEY))||[]}catch(e){}
 // aeltere Eintraege (ohne Zeitstempel) anpassen
-items=items.map(i=>({id:String(i.id),l:i.l||'main',t:i.t,q:i.q,d:!!i.d,u:i.u||1,del:!!i.del,...(i.o!=null?{o:i.o}:{}),...(i.s?{s:true}:{})}));
-if(!items.length&&!ls.get(KEY)) items=[['Milch',2],['Brot',1],['Äpfel',6]].map(([t,q])=>({id:newId(),l:'main',t,q,d:false,u:1,del:false,s:true}));
+items=items.map(i=>({id:String(i.id),l:i.l||'main',t:i.t,q:i.q,e:i.e||'Stk',d:!!i.d,u:i.u||1,del:!!i.del,...(i.o!=null?{o:i.o}:{}),...(i.s?{s:true}:{})}));
+if(!items.length&&!ls.get(KEY)) items=[['Milch',2],['Brot',1],['Äpfel',6]].map(([t,q])=>({id:newId(),l:'main',t,q,e:'Stk',d:false,u:1,del:false,s:true}));
 const KEY_LISTS='einkaufsliste.lists', KEY_CUR='einkaufsliste.cur';
 let lists=[];
 try{lists=JSON.parse(ls.get(KEY_LISTS))||[]}catch(e){}
@@ -235,10 +252,13 @@ const SUG=['Milch','Brot','Eier','Butter','Käse','Äpfel','Bananen','Tomaten','
 $('chips').innerHTML=SUG.map(s=>`<button type="button" data-s="${esc(s)}">+ ${esc(s)}</button>`).join('');
 $('chips').onclick=e=>{const s=e.target.dataset.s;if(s)addItem(s,1)};
 
-function addItem(t,q){
+const UNITS=['Stk','g','kg','ml','l','Pck'];
+// "2 Stk", "1,5 kg", "500 g"
+const fmtQ=i=>`${Number(i.q).toLocaleString('de-DE',{maximumFractionDigits:2})} ${i.e||'Stk'}`;
+function addItem(t,q,e='Stk'){
   t=t.trim(); if(!t) return;
-  const ex=live().find(i=>i.t.toLowerCase()===t.toLowerCase()&&!i.d);
-  if(ex){ex.q+=q;ex.u=now()} else{const L=live();items.push({id:newId(),l:curList().id,t,q,d:false,u:now(),del:false,o:(L.length?L[L.length-1].o:0)+1000})}
+  const ex=live().find(i=>i.t.toLowerCase()===t.toLowerCase()&&!i.d&&(i.e||'Stk')===e);
+  if(ex){ex.q=Math.round((ex.q+q)*1000)/1000;ex.u=now()} else{const L=live();items.push({id:newId(),l:curList().id,t,q,e,d:false,u:now(),del:false,o:(L.length?L[L.length-1].o:0)+1000})}
   commit();
 }
 function commit(){save();render();schedulePush()}
@@ -246,7 +266,7 @@ const byId=id=>items.find(i=>i.id===id);
 function remove(list){const t=now();list.forEach(i=>{i.del=true;i.u=t})}
 function snapshot(list){undoStack=list.map(i=>i.id);$('undo').disabled=false}
 
-$('f').onsubmit=e=>{e.preventDefault();addItem($('item').value,Math.max(1,parseInt($('qty').value)||1));$('item').value='';$('qty').value=1;$('item').focus()};
+$('f').onsubmit=e=>{e.preventDefault();const q=parseFloat(String($('qty').value).replace(',','.'));addItem($('item').value,q>0?q:1,$('unit').value);$('item').value='';$('qty').value=1;$('unit').value='Stk';$('item').focus()};
 $('list').onchange=e=>{const it=byId(e.target.closest('li').dataset.id);if(it){it.d=e.target.checked;it.u=now();commit()}};
 /* ---------- Eintraege verschieben (Maus, Finger, Pfeiltasten) ---------- */
 // neue Position: Mittelwert der Nachbarn, so aendert sich nur der verschobene Eintrag
@@ -297,7 +317,23 @@ $('list').addEventListener('keydown',e=>{
   ids.splice(k,1);ids.splice(j,0,id);placeAt(id,ids);
   document.querySelector(`#list li[data-id="${CSS.escape(id)}"] .h`)?.focus();
 });
-$('list').onclick=e=>{if(!e.target.classList.contains('x'))return;const it=byId(e.target.closest('li').dataset.id);if(!it)return;snapshot([it]);remove([it]);commit()};
+// Menge/Einheit eines Eintrags aendern
+let qId=null;
+function openQty(id){
+  const it=byId(id);if(!it)return;qId=id;
+  $('qTitle').textContent=it.t;$('qEdit').value=it.q;$('uEdit').value=it.e||'Stk';
+  $('qdlg').showModal();setTimeout(()=>$('qEdit').select(),50);
+}
+$('qCancel').onclick=()=>$('qdlg').close();
+$('qEdit').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('qOk').click()}};
+$('qOk').onclick=()=>{
+  const it=byId(qId),q=parseFloat(String($('qEdit').value).replace(',','.'));
+  if(it&&q>0){it.q=q;it.e=$('uEdit').value;it.u=now();commit()}
+  $('qdlg').close();
+};
+$('list').onclick=e=>{
+  const qb=e.target.closest('.q');if(qb){openQty(qb.closest('li').dataset.id);return}
+  if(!e.target.classList.contains('x'))return;const it=byId(e.target.closest('li').dataset.id);if(!it)return;snapshot([it]);remove([it]);commit()};
 $('clrDone').onclick=()=>{const l=live().filter(i=>i.d);snapshot(l);remove(l);commit()};
 $('clrAll').onclick=()=>{const l=live();snapshot(l);remove(l);commit()};
 $('undo').onclick=()=>{if(!undoStack)return;const t=now();undoStack.forEach(id=>{const i=byId(id);if(i){i.del=false;i.u=t}});undoStack=null;$('undo').disabled=true;commit()};
@@ -352,7 +388,7 @@ function renderTabs(){
 function render(){
   renderTabs();
   const items=live();
-  $('list').innerHTML=items.length?items.map(i=>`<li data-id="${i.id}" class="${i.d?'done':''}"><button class="h" type="button" aria-label="${esc(i.t)} verschieben (Pfeiltasten)" title="Ziehen zum Verschieben">≡</button><input type="checkbox" ${i.d?'checked':''} aria-label="erledigt"><span class="t">${esc(i.t)}</span><span class="q">${i.q}×</span><button class="x" aria-label="löschen">×</button></li>`).join(''):'<li class="empty">Die Liste ist leer.</li>';
+  $('list').innerHTML=items.length?items.map(i=>`<li data-id="${i.id}" class="${i.d?'done':''}"><button class="h" type="button" aria-label="${esc(i.t)} verschieben (Pfeiltasten)" title="Ziehen zum Verschieben">≡</button><input type="checkbox" ${i.d?'checked':''} aria-label="erledigt"><span class="t">${esc(i.t)}</span><button type="button" class="q" aria-label="Menge ändern: ${esc(fmtQ(i))}">${esc(fmtQ(i))}</button><button class="x" aria-label="löschen">×</button></li>`).join(''):'<li class="empty">Die Liste ist leer.</li>';
   drawReceipt();
   updatePrintBtn();
 }
@@ -371,7 +407,7 @@ function drawReceipt(mode){
   const F='"Inter",system-ui,sans-serif';
   // Layout vorab berechnen
   ctx.font=`600 26px ${F}`;
-  const rows=list.map(i=>{ctx.font=`600 26px ${F}`;return{i,lines:wrap(ctx,i.t,W-120)}});
+  const rows=list.map(i=>{ctx.font=`400 24px ${F}`;const qw=ctx.measureText(fmtQ(i)).width;ctx.font=`600 26px ${F}`;return{i,lines:wrap(ctx,i.t,W-48-qw-24)}});
   const showMsg=msg.t.trim()&&(msgOnly||$('withMsg').checked);
   ctx.font=`500 32px ${F}`;   // Nachricht groesser als die Artikel
   const mLines=showMsg?msg.t.trim().split('\n').flatMap(p=>p.trim()?wrap(ctx,p.trim(),W-32):['']):[];
@@ -396,7 +432,7 @@ function drawReceipt(mode){
     if(r.i.d){ctx.beginPath();ctx.moveTo(16,y+15);ctx.lineTo(23,y+23);ctx.lineTo(33,y+7);ctx.stroke()}
     ctx.font=`600 26px ${F}`;
     r.lines.forEach((l,k)=>ctx.fillText(l,48,y+k*32));
-    ctx.textAlign='right';ctx.font=`400 24px ${F}`;ctx.fillText(r.i.q+'×',W-12,y+2);ctx.textAlign='left';
+    ctx.textAlign='right';ctx.font=`400 24px ${F}`;ctx.fillText(fmtQ(r.i),W-12,y+2);ctx.textAlign='left';
     y+=r.lines.length*32+10;
   }
   if(showMsg){

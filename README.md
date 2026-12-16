@@ -13,6 +13,10 @@ Dann auf „Drucker verbinden“ klicken, **X5** wählen und „Drucken“ drüc
 
 Über die Reiter oben legst du weitere Listen an, z. B. „Drogerie“ oder „Baumarkt“. Mit „Umbenennen“ und „Liste löschen“ verwaltest du die gerade geöffnete Liste. Gedruckt wird immer die geöffnete Liste, ihr Name steht als Überschrift auf dem Bon.
 
+## Mengen und Einheiten
+
+Beim Hinzufügen wählst du neben der Menge eine Einheit: Stk, g, kg, ml, l oder Pck. Kommazahlen gehen auch, z. B. 1,5 l. Ein Tipp auf die Menge eines Eintrags öffnet ein Fenster, in dem du Menge und Einheit änderst. Gleicher Artikel mit gleicher Einheit wird zusammengezählt.
+
 ## Reihenfolge ändern
 
 Jeder Eintrag hat links einen Griff (≡). Daran ziehst du ihn mit Maus oder Finger an eine andere Stelle. Mit der Tastatur geht es so: Griff mit Tab ansteuern, dann die Pfeiltasten hoch und runter. Die Reihenfolge wird synchronisiert und so auch gedruckt.

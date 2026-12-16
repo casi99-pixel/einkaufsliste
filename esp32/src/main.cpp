@@ -43,7 +43,7 @@
 #endif
 #endif
 
-static const char *FW_VERSION = "1.7.1";
+static const char *FW_VERSION = "1.8.0";
 
 // ---------- Board-Pins ----------
 #if HELTEC_V3
@@ -111,10 +111,24 @@ String curListId = "main";         // Liste auf dem Display / fuer die Taste
 struct Item {
   String l;                        // Listen-ID
   String t;
-  int q;
+  double q;                        // Menge (auch mit Komma, z. B. 1,5)
   bool d;
   double o;                        // Reihenfolge aus der Web-App
+  String e;                        // Einheit: Stk, g, kg, ml, l, Pck
 };
+
+// "2 Stk", "1,5 kg", "500 g"
+String fmtQty(const Item &i) {
+  String n;
+  double r = round(i.q * 100.0) / 100.0;
+  if (r == floor(r)) n = String((long)r);
+  else {
+    n = String(r, 2);
+    while (n.endsWith("0")) n.remove(n.length() - 1);
+    n.replace(".", ",");
+  }
+  return n + " " + (i.e.length() ? i.e : String("Stk"));
+}
 std::vector<Item> items;           // nur nicht geloeschte Artikel
 String message;                    // Nachricht aus der Web-App
 String gistId = GIST_ID;
@@ -184,7 +198,7 @@ void drawDisplay() {
     for (int k = 0; k < perPage; k++) {
       int idx = page * perPage + k;
       if (idx >= (int)open.size()) break;
-      String line = String(open[idx]->q) + "\xC3\x97 " + open[idx]->t;   // "2× Milch"
+      String line = fmtQty(*open[idx]) + " " + open[idx]->t;   // "500 g Mehl"
       // auf Displaybreite kuerzen (UTF-8-sicher ueber Pixelbreite)
       while (oled.getUTF8Width(line.c_str()) > 126 && line.length() > 3) {
         line.remove(line.length() - 1);
@@ -395,7 +409,7 @@ bool fetchList() {
   items.clear();
   for (JsonObject i : list["items"].as<JsonArray>()) {
     if (i["del"] | false) continue;
-    items.push_back({String((const char *)(i["l"] | "main")), String((const char *)(i["t"] | "")), i["q"] | 1, i["d"] | false, i["o"] | 0.0});
+    items.push_back({String((const char *)(i["l"] | "main")), String((const char *)(i["t"] | "")), i["q"] | 1.0, i["d"] | false, i["o"] | 0.0, String((const char *)(i["e"] | "Stk"))});
   }
   // Reihenfolge wie in der Web-App (Eintraege ohne Wert behalten ihre Reihenfolge)
   std::stable_sort(items.begin(), items.end(), [](const Item &a, const Item &b) { return a.o < b.o; });
@@ -635,7 +649,10 @@ void printList(bool onlyOpen, bool withMsg, bool msgOnly, const String &listId) 
     if (i.l != lid) continue;
     if (onlyOpen && i.d) continue;
     count++;
-    auto lines = wrapText(toCp437(i.t), 16);   // Groesse 3 = 18 px pro Zeichen
+    String q = fmtQty(i);
+    // Textbreite: 384 px minus Kaestchen (40) und Menge rechts; Groesse 3 = 18 px pro Zeichen
+    int maxChars = max(6, (int)((384 - 40 - 12 - (int)q.length() * 18) / 18));
+    auto lines = wrapText(toCp437(i.t), maxChars);
     int h = lines.size() * 26 + 10;
     GFXcanvas1 cv(384, h);
     cv.fillScreen(0);
@@ -651,8 +668,7 @@ void printList(bool onlyOpen, bool withMsg, bool msgOnly, const String &listId) 
       cv.setCursor(40, 6 + k * 26);
       cv.print(lines[k]);
     }
-    String q = String(i.q) + "x";
-    cv.setCursor(384 - 6 - q.length() * 18, 6);
+    cv.setCursor(384 - 6 - (int)q.length() * 18, 6);
     cv.print(q);
     sendCanvas(cv);
   }
