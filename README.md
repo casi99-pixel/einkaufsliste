@@ -15,7 +15,7 @@ Dann auf „Drucker verbinden“ klicken, **X5** wählen und „Drucken“ drüc
 
 ## Mengen und Einheiten
 
-Beim Hinzufügen wählst du neben der Menge eine Einheit: Stk, g, kg, ml, l oder Pck. Kommazahlen gehen auch, z. B. 1,5 l. Ein Tipp auf die Menge eines Eintrags öffnet ein Fenster, in dem du Menge und Einheit änderst. Gleicher Artikel mit gleicher Einheit wird zusammengezählt.
+Beim Hinzufügen wählst du neben der Menge eine Einheit: Stk, g, kg, ml, l oder Pck. Kommazahlen gehen auch, z. B. 1,5 l. Ein Tipp auf den Namen oder die Menge eines Eintrags öffnet „Eintrag bearbeiten“. Dort änderst du Name, Menge und Einheit. Gleicher Artikel mit gleicher Einheit wird zusammengezählt.
 
 ## Reihenfolge ändern
 

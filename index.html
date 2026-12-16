@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<!-- Einkaufsliste Version 1.6.0 -->
+<!-- Einkaufsliste Version 1.7.0 -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Einkaufsliste</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -57,11 +57,13 @@ dialog .row{justify-content:flex-end}
 .save{background:var(--ink);color:var(--bg);border:0;font-weight:600}
 </style>
 <dialog id="qdlg"><div class="in">
-  <h2 id="qTitle">Menge ändern</h2>
-  <div style="display:flex;gap:8px;margin:12px 0 18px">
+  <h2>Eintrag bearbeiten</h2>
+  <input type="text" id="tEdit" maxlength="80" aria-label="Artikel" style="width:100%;margin-top:12px">
+  <div style="display:flex;gap:8px;margin:8px 0 6px">
     <input type="number" id="qEdit" min="0" step="any" inputmode="decimal" aria-label="Menge" style="flex:1">
     <select id="uEdit" aria-label="Einheit"><option value="Stk">Stk</option><option value="g">g</option><option value="kg">kg</option><option value="ml">ml</option><option value="l">l</option><option value="Pck">Pck</option></select>
   </div>
+  <p id="qMsg" style="font-size:14px;color:var(--bad);min-height:1.2em;margin:0 0 8px"></p>
   <div class="row">
     <button id="qCancel" type="button">Abbrechen</button>
     <button id="qOk" type="button" class="save">Speichern</button>
@@ -119,6 +121,8 @@ li:first-child{border-top:0}
 li input[type=checkbox]{width:22px;height:22px;accent-color:var(--ok);flex:none}
 li .t{flex:1;overflow-wrap:anywhere}
 li.done .t{text-decoration:line-through;color:var(--mute)}
+li .t{border:0;background:none;color:inherit;font:inherit;text-align:left;padding:8px 4px;min-height:40px;cursor:text;border-radius:8px}
+li .t:hover{background:var(--bg)}
 li .q{color:var(--mute);font-variant-numeric:tabular-nums;flex:none;border:0;background:none;min-height:40px;padding:0 6px;border-radius:8px;font-size:15px}
 li .q:hover{background:var(--bg);color:var(--ink)}
 li .x{border:0;background:none;color:var(--mute);min-width:44px;padding:0;font-size:20px}
@@ -211,7 +215,7 @@ aside{position:sticky;top:20px}
 
 <script>
 {
-const VERSION='1.6.0';
+const VERSION='1.7.0';
 document.getElementById('ver').textContent='v'+VERSION;
 const W=384, U=h=>'0000'+h+'-0000-1000-8000-00805f9b34fb', SVC_ADV=U('af30'), SVC=U('ae30'), CH_W=U('ae01'), CH_N=U('ae02');
 const $=id=>document.getElementById(id);
@@ -319,20 +323,23 @@ $('list').addEventListener('keydown',e=>{
 });
 // Menge/Einheit eines Eintrags aendern
 let qId=null;
-function openQty(id){
+function openQty(id,focusOn='q'){
   const it=byId(id);if(!it)return;qId=id;
-  $('qTitle').textContent=it.t;$('qEdit').value=it.q;$('uEdit').value=it.e||'Stk';
-  $('qdlg').showModal();setTimeout(()=>$('qEdit').select(),50);
+  $('tEdit').value=it.t;$('qEdit').value=it.q;$('uEdit').value=it.e||'Stk';$('qMsg').textContent='';
+  $('qdlg').showModal();setTimeout(()=>(focusOn==='t'?$('tEdit'):$('qEdit')).select(),50);
 }
 $('qCancel').onclick=()=>$('qdlg').close();
-$('qEdit').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('qOk').click()}};
+$('qEdit').onkeydown=$('tEdit').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('qOk').click()}};
 $('qOk').onclick=()=>{
-  const it=byId(qId),q=parseFloat(String($('qEdit').value).replace(',','.'));
-  if(it&&q>0){it.q=q;it.e=$('uEdit').value;it.u=now();commit()}
+  const it=byId(qId),q=parseFloat(String($('qEdit').value).replace(',','.')),t=$('tEdit').value.trim();
+  if(!t){$('qMsg').textContent='Bitte einen Namen eingeben.';return}
+  if(!(q>0)){$('qMsg').textContent='Bitte eine Menge größer als 0 eingeben.';return}
+  if(it&&(it.t!==t||it.q!==q||(it.e||'Stk')!==$('uEdit').value)){it.t=t;it.q=q;it.e=$('uEdit').value;it.u=now();commit()}
   $('qdlg').close();
 };
 $('list').onclick=e=>{
-  const qb=e.target.closest('.q');if(qb){openQty(qb.closest('li').dataset.id);return}
+  const qb=e.target.closest('.q');if(qb){openQty(qb.closest('li').dataset.id,'q');return}
+  const tb=e.target.closest('.t');if(tb){openQty(tb.closest('li').dataset.id,'t');return}
   if(!e.target.classList.contains('x'))return;const it=byId(e.target.closest('li').dataset.id);if(!it)return;snapshot([it]);remove([it]);commit()};
 $('clrDone').onclick=()=>{const l=live().filter(i=>i.d);snapshot(l);remove(l);commit()};
 $('clrAll').onclick=()=>{const l=live();snapshot(l);remove(l);commit()};
@@ -388,7 +395,7 @@ function renderTabs(){
 function render(){
   renderTabs();
   const items=live();
-  $('list').innerHTML=items.length?items.map(i=>`<li data-id="${i.id}" class="${i.d?'done':''}"><button class="h" type="button" aria-label="${esc(i.t)} verschieben (Pfeiltasten)" title="Ziehen zum Verschieben">≡</button><input type="checkbox" ${i.d?'checked':''} aria-label="erledigt"><span class="t">${esc(i.t)}</span><button type="button" class="q" aria-label="Menge ändern: ${esc(fmtQ(i))}">${esc(fmtQ(i))}</button><button class="x" aria-label="löschen">×</button></li>`).join(''):'<li class="empty">Die Liste ist leer.</li>';
+  $('list').innerHTML=items.length?items.map(i=>`<li data-id="${i.id}" class="${i.d?'done':''}"><button class="h" type="button" aria-label="${esc(i.t)} verschieben (Pfeiltasten)" title="Ziehen zum Verschieben">≡</button><input type="checkbox" ${i.d?'checked':''} aria-label="erledigt"><button type="button" class="t" aria-label="${esc(i.t)} bearbeiten">${esc(i.t)}</button><button type="button" class="q" aria-label="Menge ändern: ${esc(fmtQ(i))}">${esc(fmtQ(i))}</button><button class="x" aria-label="löschen">×</button></li>`).join(''):'<li class="empty">Die Liste ist leer.</li>';
   drawReceipt();
   updatePrintBtn();
 }
