@@ -1,4 +1,4 @@
-# ESP32-Drucker für die Einkaufsliste (Heltec WiFi Kit 32)
+# ESP32-Drucker für die Einkaufsliste (Heltec WiFi Kit 32 oder ESP32-C3 Mini)
 
 Der Heltec verbindet sich mit dem WLAN, holt die Einkaufsliste aus demselben GitHub-Gist wie die Web-App, zeigt die offenen Artikel auf dem OLED und druckt sie auf den Bluetooth-Thermodrucker **X5**.
 
@@ -47,3 +47,26 @@ Mit der Arduino IDE: `src/main.cpp` als Sketch verwenden und diese Bibliotheken 
 - Beim ersten Druck sucht er den Drucker per Bluetooth-Scan und merkt sich danach dessen Adresse.
 - Die HTTPS-Verbindung zu GitHub prüft das Zertifikat nicht (`setInsecure`). Für ein Heimnetz-Projekt ist das üblich, für mehr Sicherheit kann man das GitHub-Root-Zertifikat hinterlegen.
 - Bei unsauberem Druck `ROW_DELAY_MS` erhöhen, bei zu blassem Druck `PRINT_ENERGY` erhöhen.
+
+## Variante ESP32-C3 Super Mini
+
+Dieselbe Firmware läuft auch auf einem ESP32-C3 Super Mini, ohne Display:
+
+| | Heltec WiFi Kit 32 | ESP32-C3 Super Mini |
+|---|---|---|
+| PlatformIO-Umgebung | `heltec_v2` / `heltec_v3` | `esp32c3` |
+| Taste | PRG (GPIO 0) | BOOT (GPIO 9) |
+| Status-LED | weiß, GPIO 25 | blau, GPIO 8 (schaltet bei LOW) |
+| Display | OLED 128×64 | keins |
+| USB-Port am Mac | `/dev/cu.usbserial-…` | `/dev/cu.usbmodem…` |
+
+Flashen:
+
+```
+pio run -e esp32c3 -t upload --upload-port /dev/cu.usbmodem*
+pio device monitor --port /dev/cu.usbmodem*
+```
+
+Klappt der erste Upload nicht: BOOT gedrückt halten, USB-Kabel einstecken, BOOT loslassen. Dann den Upload erneut starten.
+
+Die C3-Mini-Boards haben eine kleine Antenne. Deshalb sendet die Firmware dort mit reduzierter WLAN-Leistung (`WIFI_TX_LOW`). Damit verbinden sich viele dieser Boards erst zuverlässig.

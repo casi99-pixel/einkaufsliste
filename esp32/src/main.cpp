@@ -35,18 +35,35 @@
 #endif
 
 // Status-LED (weisse Onboard-LED). -1 = aus. Fehlt der Wert in config.h, gilt die Board-LED.
+#ifndef BOARD_C3
+#define BOARD_C3 0
+#endif
 #ifndef LED_PIN
-#if HELTEC_V3
+#if BOARD_C3
+#define LED_PIN 8                  // ESP32-C3 Super Mini: blaue LED
+#elif HELTEC_V3
 #define LED_PIN 35
 #else
 #define LED_PIN 25
 #endif
 #endif
+#ifndef LED_ACTIVE_LOW
+#define LED_ACTIVE_LOW BOARD_C3    // C3 Super Mini: LED leuchtet bei LOW
+#endif
+// Viele C3-Mini-Boards verbinden sich nur mit reduzierter Sendeleistung zuverlaessig mit dem WLAN
+#ifndef WIFI_TX_LOW
+#define WIFI_TX_LOW BOARD_C3
+#endif
 
-static const char *FW_VERSION = "1.8.0";
+static const char *FW_VERSION = "1.9.0";
 
 // ---------- Board-Pins ----------
-#if HELTEC_V3
+#if BOARD_C3
+#define OLED_SDA -1                // kein Display
+#define OLED_SCL -1
+#define OLED_RST -1
+#define VEXT_PIN -1
+#elif HELTEC_V3
 #define OLED_SDA 17
 #define OLED_SCL 18
 #define OLED_RST 21
@@ -57,7 +74,11 @@ static const char *FW_VERSION = "1.8.0";
 #define OLED_RST 16
 #define VEXT_PIN 21
 #endif
-#define PRG_PIN 0
+#if BOARD_C3
+#define PRG_PIN 9                  // BOOT-Taste
+#else
+#define PRG_PIN 0                  // PRG-Taste
+#endif
 
 U8G2 *oledPtr = nullptr;
 #define oled (*oledPtr)
@@ -66,8 +87,10 @@ U8G2 *oledPtr = nullptr;
 // Sucht das OLED an den ueblichen Pins (Heltec V1/V2/V3 und verbreitete Nachbauten)
 struct OledPins { int sda, scl, rst; bool vext; };
 bool probeOled(const OledPins &p, uint8_t &addr) {
-  if (p.vext) { pinMode(VEXT_PIN, OUTPUT); digitalWrite(VEXT_PIN, LOW); }
-  else if (VEXT_PIN == p.sda || VEXT_PIN == p.scl) pinMode(VEXT_PIN, INPUT);
+  if (VEXT_PIN >= 0) {
+    if (p.vext) { pinMode(VEXT_PIN, OUTPUT); digitalWrite(VEXT_PIN, LOW); }
+    else if (VEXT_PIN == p.sda || VEXT_PIN == p.scl) pinMode(VEXT_PIN, INPUT);
+  }
   if (p.rst >= 0) { pinMode(p.rst, OUTPUT); digitalWrite(p.rst, LOW); delay(20); digitalWrite(p.rst, HIGH); delay(20); }
   Wire.begin(p.sda, p.scl);
   bool found = false;
@@ -81,6 +104,10 @@ bool probeOled(const OledPins &p, uint8_t &addr) {
 }
 
 void initOled() {
+#if BOARD_C3
+  Serial.println("Kein Display (ESP32-C3) - Status ueber LED und seriellen Monitor");
+  return;
+#endif
   const OledPins cands[] = {
     {OLED_SDA, OLED_SCL, OLED_RST, true},   // laut Board-Version
     {4, 15, 16, true},                      // Heltec V1/V2
@@ -91,10 +118,12 @@ void initOled() {
   };
   OledPins use = cands[0];
   uint8_t addr = 0x3C;
+  bool found = false;
   for (auto &c : cands) {
     if (c.sda == 17 && !HELTEC_V3) continue;   // Pins 17/18 gibt es nur am S3 sinnvoll
-    if (probeOled(c, addr)) { use = c; break; }
+    if (probeOled(c, addr)) { use = c; found = true; break; }
   }
+  if (!found) { Serial.println("Kein Display gefunden - weiter ohne"); return; }
   // Software-I2C: steuert die Pins direkt, unabhaengig vom I2C-Treiber des ESP32-Cores
   oledPtr = new U8G2_SSD1306_128X64_NONAME_F_SW_I2C(U8G2_R0, use.scl, use.sda, use.rst < 0 ? U8X8_PIN_NONE : use.rst);
   oled.setI2CAddress(addr * 2);
@@ -171,6 +200,7 @@ void nextList() {
 }
 
 void drawDisplay() {
+  if (!oledPtr) return;            // ohne Display
   auto open = openItems();
   oled.clearBuffer();
   oled.setFont(u8g2_font_6x12_tf);
@@ -225,7 +255,7 @@ void drawDisplay() {
 // kurz blitzen = Liste erfolgreich abgerufen (alle 15 s, "lebt")
 // schnell blinken = kein WLAN oder Sync-Fehler
 // langsam blinken = Drucker nicht erreichbar
-void ledSet(bool on) { if (LED_PIN >= 0) digitalWrite(LED_PIN, on ? HIGH : LOW); }
+void ledSet(bool on) { if (LED_PIN >= 0) digitalWrite(LED_PIN, (on != (bool)LED_ACTIVE_LOW) ? HIGH : LOW); }
 void updateLed() {
   if (LED_PIN < 0 || printing) return;
   uint32_t t = millis();
@@ -797,6 +827,9 @@ void ensureWifi() {
   setStatus("WLAN ...");
   WiFi.mode(WIFI_STA);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+#if WIFI_TX_LOW
+  WiFi.setTxPower(WIFI_POWER_8_5dBm);   // C3-Mini-Boards: sonst oft keine stabile Verbindung
+#endif
   for (int i = 0; i < 40 && WiFi.status() != WL_CONNECTED; i++) delay(250);
   if (WiFi.status() == WL_CONNECTED) {
     setStatus(WiFi.localIP().toString());
@@ -816,16 +849,18 @@ void setup() {
   if (EXTERNAL_BUTTON_PIN >= 0) pinMode(EXTERNAL_BUTTON_PIN, INPUT_PULLUP);
   if (LED_PIN >= 0) { pinMode(LED_PIN, OUTPUT); ledSet(true); }   // an bis zum ersten Abruf
 
-  bool ok = oled.begin();
-  oled.setPowerSave(0);
-  oled.setContrast(255);
-  Serial.printf("OLED begin: %s\n", ok ? "ok" : "Fehler");
-  // Test: Display 1 s komplett hell
-  oled.clearBuffer();
-  oled.drawBox(0, 0, 128, 64);
-  oled.sendBuffer();
-  delay(1000);
-  oled.enableUTF8Print();
+  if (oledPtr) {
+    bool ok = oled.begin();
+    oled.setPowerSave(0);
+    oled.setContrast(255);
+    Serial.printf("OLED begin: %s\n", ok ? "ok" : "Fehler");
+    // Test: Display 1 s komplett hell
+    oled.clearBuffer();
+    oled.drawBox(0, 0, 128, 64);
+    oled.sendBuffer();
+    delay(1000);
+    oled.enableUTF8Print();
+  }
   setStatus(String("Einkaufsliste v") + FW_VERSION);
 
   prefs.begin("einkauf", false);
