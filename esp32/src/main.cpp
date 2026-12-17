@@ -33,6 +33,16 @@
 #ifndef KEEPALIVE_MINUTES
 #define KEEPALIVE_MINUTES 5
 #endif
+// Ist der Drucker beim Wachhalten nicht erreichbar, schneller erneut versuchen (Sekunden),
+// damit ein gerade eingeschalteter Drucker sofort gefunden und wachgehalten wird.
+#ifndef KEEPALIVE_RETRY_SECONDS
+#define KEEPALIVE_RETRY_SECONDS 60
+#endif
+// 1 = Verbindung zum Drucker dauerhaft halten (zuverlaessigstes Wachhalten). Dann kann aber
+// die Web-App nicht mehr selbst per Bluetooth drucken; Druckauftraege gehen weiter ueber den ESP32.
+#ifndef PRINTER_STAY_CONNECTED
+#define PRINTER_STAY_CONNECTED 0
+#endif
 
 // Status-LED (weisse Onboard-LED). -1 = aus. Fehlt der Wert in config.h, gilt die Board-LED.
 #ifndef BOARD_C3
@@ -55,7 +65,7 @@
 #define WIFI_TX_LOW BOARD_C3
 #endif
 
-static const char *FW_VERSION = "1.9.0";
+static const char *FW_VERSION = "1.9.1";
 
 // ---------- Board-Pins ----------
 #if BOARD_C3
@@ -169,6 +179,8 @@ bool printing = false;
 bool errSync = false, errPrinter = false;   // fuer die Status-LED
 uint32_t flashUntil = 0;                    // kurzes Aufblitzen nach erfolgreichem Abruf
 uint32_t lastPrinterContact = 0;     // letzter Kontakt zum Drucker (Druck oder Wachhalten)
+uint32_t lastKeepTry = 0;            // letzter Wachhalte-Versuch
+bool keepFailed = true;              // letzter Wachhalte-Versuch ohne Erfolg (Start: bald versuchen)
 bool forceFetch = true;
 uint32_t lastFetch = 0, lastPage = 0;
 int page = 0;
@@ -509,14 +521,25 @@ void onNotify(NimBLERemoteCharacteristic *, uint8_t *d, size_t n, bool) {
   if (n >= 7 && d[2] == 0xAE) bleBusyPause = (d[6] == 0x10);
 }
 
-bool connectPrinter() {
+bool forceDisconnect = false;
+void disconnectPrinter();
+void disconnectPrinterFwd() { forceDisconnect = true; disconnectPrinter(); forceDisconnect = false; }
+
+bool printerConnected() { return ble && chW && ble->isConnected(); }
+
+// quiet = ohne Meldungen auf dem Display (fuers Wachhalten); scanIfKnown = auch suchen,
+// wenn die gespeicherte Adresse nicht antwortet
+bool connectPrinter(bool quiet = false, uint32_t timeoutMs = 8000, bool scanIfKnown = true) {
+  if (printerConnected()) return true;
+  disconnectPrinterFwd();
   String addr = prefs.getString("printer", "");
   ble = NimBLEDevice::createClient();
-  ble->setConnectTimeout(8000);   // NimBLE 2.x: Millisekunden
+  ble->setConnectTimeout(timeoutMs);   // NimBLE 2.x: Millisekunden
   bool ok = false;
   if (addr.length()) ok = ble->connect(NimBLEAddress(std::string(addr.c_str()), prefs.getUChar("ptype", 0)));
-  if (!ok) {
-    setStatus("Suche Drucker ...");
+  if (!ok && (scanIfKnown || !addr.length())) {
+    if (!quiet) setStatus("Suche Drucker ...");
+    Serial.println("Drucker: Bluetooth-Suche ...");
     NimBLEScan *scan = NimBLEDevice::getScan();
     scan->setActiveScan(true);
     NimBLEScanResults res = scan->getResults(6000, false);   // blockierend, 6 s
@@ -533,9 +556,9 @@ bool connectPrinter() {
     }
     scan->clearResults();
   }
-  if (!ok) { setStatus("Drucker nicht gefunden"); return false; }
+  if (!ok) { if (!quiet) setStatus("Drucker nicht gefunden"); return false; }
   NimBLERemoteService *svc = ble->getService(SVC);
-  if (!svc) { setStatus("Drucker: Dienst fehlt"); return false; }
+  if (!svc) { if (!quiet) setStatus("Drucker: Dienst fehlt"); return false; }
   chW = svc->getCharacteristic(CH_W);
   NimBLERemoteCharacteristic *chN = svc->getCharacteristic(CH_N);
   if (chN && chN->canNotify()) chN->subscribe(true, onNotify);
@@ -543,6 +566,9 @@ bool connectPrinter() {
 }
 
 void disconnectPrinter() {
+#if PRINTER_STAY_CONNECTED
+  if (!forceDisconnect && printerConnected()) return;   // Verbindung bleibt bestehen
+#endif
   if (ble) {
     if (ble->isConnected()) ble->disconnect();
     NimBLEDevice::deleteClient(ble);
@@ -633,7 +659,7 @@ void printList(bool onlyOpen, bool withMsg, bool msgOnly, const String &listId) 
   printing = true;
   ledSet(true);
   setStatus("Verbinde Drucker ...");
-  if (!connectPrinter()) { disconnectPrinter(); printing = false; errPrinter = true; ledSet(false); return; }
+  if (!connectPrinter()) { disconnectPrinterFwd(); printing = false; errPrinter = true; ledSet(false); return; }
   setStatus("Drucke ...");
 
   static const uint8_t LATTICE_ON[] = {0xAA, 0x55, 0x17, 0x38, 0x44, 0x5F, 0x5F, 0x5F, 0x44, 0x38, 0x2C};
@@ -749,29 +775,30 @@ void printList(bool onlyOpen, bool withMsg, bool msgOnly, const String &listId) 
   delay(1500);                       // Drucker fertig werden lassen
   disconnectPrinter();
   printing = false;
-  lastPrinterContact = millis();
+  lastPrinterContact = lastKeepTry = millis();
+  keepFailed = false;
   errPrinter = false;
   ledSet(false);
   setStatus("Gedruckt (" + String(count) + ")");
 }
 
 // ---------- Drucker wachhalten ----------
-// Verbindet sich kurz mit der gespeicherten Adresse, fragt den Status ab und trennt wieder.
-// Ohne Bluetooth-Suche, damit es schnell geht; die Adresse kennt der ESP32 nach dem ersten Druck.
+// Verbindet sich kurz mit dem Drucker, schickt zwei harmlose Abfragen und trennt wieder
+// (bei PRINTER_STAY_CONNECTED bleibt die Verbindung bestehen).
+// Kennt der ESP32 den Drucker noch nicht (z. B. frisch geflasht), sucht er ihn per Bluetooth.
 void keepPrinterAwake() {
-  String addr = prefs.getString("printer", "");
-  if (!addr.length()) { Serial.println("Wachhalten: Drucker noch unbekannt (erst einmal drucken)"); return; }
-  ble = NimBLEDevice::createClient();
-  ble->setConnectTimeout(5000);
-  bool ok = ble->connect(NimBLEAddress(std::string(addr.c_str()), prefs.getUChar("ptype", 0)));
+  bool known = prefs.getString("printer", "").length() > 0;
+  // Bekannte Adresse: nur direkt verbinden (kurz, blockiert kaum). Unbekannt: suchen.
+  bool ok = connectPrinter(true, 4000, false);
   if (ok) {
-    NimBLERemoteService *svc = ble->getService(SVC);
-    chW = svc ? svc->getCharacteristic(CH_W) : nullptr;
-    if (chW) { sendCmd1(0xA3, 0x00); delay(300); }   // Status abfragen = harmloser Befehl
+    sendCmd1(0xA3, 0x00); delay(100);   // Status abfragen
+    sendCmd1(0xA8, 0x00); delay(200);   // Geraeteinfo abfragen
   }
-  bool good = ok && chW;
-  errPrinter = !good;
-  Serial.printf("Wachhalten: %s\n", good ? "ok" : "Drucker nicht erreichbar (aus oder mit anderem Geraet verbunden)");
+  errPrinter = !ok;
+  keepFailed = !ok;
+  if (ok) lastPrinterContact = millis();
+  Serial.printf("Wachhalten: %s\n", ok ? (known ? "ok" : "ok, Drucker gefunden und gespeichert")
+                                          : "Drucker nicht erreichbar (aus, zu weit weg oder mit anderem Geraet verbunden)");
   disconnectPrinter();
 }
 
@@ -893,9 +920,16 @@ void loop() {
     }
   }
 
-  if (KEEPALIVE_MINUTES > 0 && !printing && millis() - lastPrinterContact > KEEPALIVE_MINUTES * 60000UL) {
-    lastPrinterContact = millis();
-    keepPrinterAwake();
+  if (KEEPALIVE_MINUTES > 0 && !printing) {
+#if PRINTER_STAY_CONNECTED
+    uint32_t interval = printerConnected() ? 60000UL : KEEPALIVE_RETRY_SECONDS * 1000UL;
+#else
+    uint32_t interval = keepFailed ? KEEPALIVE_RETRY_SECONDS * 1000UL : KEEPALIVE_MINUTES * 60000UL;
+#endif
+    if (millis() - lastKeepTry > interval) {
+      lastKeepTry = millis();
+      keepPrinterAwake();
+    }
   }
 
   updateLed();
