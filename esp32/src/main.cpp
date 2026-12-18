@@ -65,13 +65,24 @@
 #define WIFI_TX_LOW BOARD_C3
 #endif
 
-static const char *FW_VERSION = "1.10.0";
+static const char *FW_VERSION = "1.11.0";
 
 // ---------- Board-Pins ----------
 #if BOARD_C3
-#define OLED_SDA -1                // kein Display
-#define OLED_SCL -1
+// ESP32-C3: optionales externes SH1106-OLED (Standard SDA 5 / SCL 6). Kein Display = laeuft ohne.
+// Liegt das OLED auf GPIO 8 (LED) oder 9 (BOOT-Taste), werden LED bzw. Taste automatisch abgeschaltet.
+#ifndef OLED_SDA
+#define OLED_SDA 5
+#endif
+#ifndef OLED_SCL
+#define OLED_SCL 6
+#endif
+#ifndef OLED_RST
 #define OLED_RST -1
+#endif
+#ifndef OLED_SH1106
+#define OLED_SH1106 1
+#endif
 #define VEXT_PIN -1
 #elif HELTEC_V3
 #define OLED_SDA 17
@@ -104,6 +115,17 @@ static const char *FW_VERSION = "1.10.0";
 #else
 #define PRG_PIN 0                  // PRG-Taste
 #endif
+// Pins, die das OLED belegt, nicht zusaetzlich als LED oder Taste nutzen
+#if OLED_SDA >= 0 && (LED_PIN == OLED_SDA || LED_PIN == OLED_SCL)
+#undef LED_PIN
+#define LED_PIN -1
+#define LED_OFF_FOR_OLED 1
+#endif
+#if OLED_SDA >= 0 && (PRG_PIN == OLED_SDA || PRG_PIN == OLED_SCL)
+#undef PRG_PIN
+#define PRG_PIN -1
+#define BTN_OFF_FOR_OLED 1
+#endif
 
 U8G2 *oledPtr = nullptr;
 #define oled (*oledPtr)
@@ -129,9 +151,11 @@ bool probeOled(const OledPins &p, uint8_t &addr) {
 }
 
 void initOled() {
-#if BOARD_C3
-  Serial.println("Kein Display (ESP32-C3) - Status ueber LED und seriellen Monitor");
-  return;
+#ifdef LED_OFF_FOR_OLED
+  Serial.println("Status-LED aus: ihr Pin wird vom OLED belegt");
+#endif
+#ifdef BTN_OFF_FOR_OLED
+  Serial.println("BOOT/PRG-Taste aus: ihr Pin wird vom OLED belegt (EXTERNAL_BUTTON_PIN nutzen)");
 #endif
   const OledPins cands[] = {
     {OLED_SDA, OLED_SCL, OLED_RST, VEXT_PIN >= 0, (bool)OLED_SH1106},   // laut Board-Version / config.h
@@ -892,7 +916,7 @@ void setup() {
   Serial.begin(115200);
   delay(200);
   initOled();
-  pinMode(PRG_PIN, INPUT_PULLUP);
+  if (PRG_PIN >= 0) pinMode(PRG_PIN, INPUT_PULLUP);
   if (EXTERNAL_BUTTON_PIN >= 0) pinMode(EXTERNAL_BUTTON_PIN, INPUT_PULLUP);
   if (LED_PIN >= 0) { pinMode(LED_PIN, OUTPUT); ledSet(true); }   // an bis zum ersten Abruf
 
