@@ -65,7 +65,7 @@
 #define WIFI_TX_LOW BOARD_C3
 #endif
 
-static const char *FW_VERSION = "1.9.1";
+static const char *FW_VERSION = "1.10.0";
 
 // ---------- Board-Pins ----------
 #if BOARD_C3
@@ -79,10 +79,25 @@ static const char *FW_VERSION = "1.9.1";
 #define OLED_RST 21
 #define VEXT_PIN 36
 #else
-#define OLED_SDA 4
-#define OLED_SCL 15
-#define OLED_RST 16
-#define VEXT_PIN 21
+// Heltec V2: eingebautes OLED defekt -> externes SH1106-OLED an GPIO 21 (SDA) / 22 (SCL).
+// GPIO 21 ist am V2 sonst Vext; er wird deshalb nicht mehr als Vext geschaltet.
+// Abweichende Pins/Treiber lassen sich in config.h setzen (OLED_SDA, OLED_SCL, OLED_RST, OLED_SH1106).
+#ifndef OLED_SDA
+#define OLED_SDA 21
+#endif
+#ifndef OLED_SCL
+#define OLED_SCL 22
+#endif
+#ifndef OLED_RST
+#define OLED_RST -1
+#endif
+#ifndef OLED_SH1106
+#define OLED_SH1106 1
+#endif
+#define VEXT_PIN -1
+#endif
+#ifndef OLED_SH1106
+#define OLED_SH1106 0                // SSD1306 (eingebautes Heltec-OLED)
 #endif
 #if BOARD_C3
 #define PRG_PIN 9                  // BOOT-Taste
@@ -95,7 +110,7 @@ U8G2 *oledPtr = nullptr;
 #include <Wire.h>
 
 // Sucht das OLED an den ueblichen Pins (Heltec V1/V2/V3 und verbreitete Nachbauten)
-struct OledPins { int sda, scl, rst; bool vext; };
+struct OledPins { int sda, scl, rst; bool vext; bool sh1106; };
 bool probeOled(const OledPins &p, uint8_t &addr) {
   if (VEXT_PIN >= 0) {
     if (p.vext) { pinMode(VEXT_PIN, OUTPUT); digitalWrite(VEXT_PIN, LOW); }
@@ -119,12 +134,14 @@ void initOled() {
   return;
 #endif
   const OledPins cands[] = {
-    {OLED_SDA, OLED_SCL, OLED_RST, true},   // laut Board-Version
-    {4, 15, 16, true},                      // Heltec V1/V2
-    {17, 18, 21, true},                     // Heltec V3
-    {5, 4, -1, false},                      // verbreitete Nachbauten (Wemos/Lolin-Stil)
-    {21, 22, -1, false},                    // Standard-I2C des ESP32
-    {4, 15, -1, false},
+    {OLED_SDA, OLED_SCL, OLED_RST, VEXT_PIN >= 0, (bool)OLED_SH1106},   // laut Board-Version / config.h
+#if HELTEC_V3
+    {4, 15, 16, true, false},               // Heltec V1/V2
+    {17, 18, 21, true, false},              // Heltec V3
+    {5, 4, -1, false, false},               // verbreitete Nachbauten (Wemos/Lolin-Stil)
+    {21, 22, -1, false, false},             // Standard-I2C des ESP32
+    {4, 15, -1, false, false},
+#endif
   };
   OledPins use = cands[0];
   uint8_t addr = 0x3C;
@@ -135,7 +152,10 @@ void initOled() {
   }
   if (!found) { Serial.println("Kein Display gefunden - weiter ohne"); return; }
   // Software-I2C: steuert die Pins direkt, unabhaengig vom I2C-Treiber des ESP32-Cores
-  oledPtr = new U8G2_SSD1306_128X64_NONAME_F_SW_I2C(U8G2_R0, use.scl, use.sda, use.rst < 0 ? U8X8_PIN_NONE : use.rst);
+  uint8_t rst = use.rst < 0 ? U8X8_PIN_NONE : use.rst;
+  if (use.sh1106) oledPtr = new U8G2_SH1106_128X64_NONAME_F_SW_I2C(U8G2_R0, use.scl, use.sda, rst);
+  else            oledPtr = new U8G2_SSD1306_128X64_NONAME_F_SW_I2C(U8G2_R0, use.scl, use.sda, rst);
+  Serial.printf("OLED-Treiber: %s\n", use.sh1106 ? "SH1106" : "SSD1306");
   oled.setI2CAddress(addr * 2);
 }
 Preferences prefs;

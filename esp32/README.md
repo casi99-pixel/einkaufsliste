@@ -36,6 +36,8 @@ Mit der Arduino IDE: `src/main.cpp` als Sketch verwenden und diese Bibliotheken 
 
 ## Anzeige
 
+**Heltec V2:** Das eingebaute OLED ist defekt. Die Firmware nutzt ein externes SH1106-OLED (128×64, I2C-Adresse 0x3C oder 0x3D): VCC an 3V3, GND an GND, SDA an GPIO 21, SCL an GPIO 22. Andere Pins oder ein SSD1306 lassen sich in `config.h` einstellen (`OLED_SDA`, `OLED_SCL`, `OLED_SH1106 0`).
+
 - Kopfzeile mit dem Namen der Liste (`>` = es gibt weitere Listen) und der Anzahl offener Artikel. `!` steht für fehlendes WLAN.
 - Drei Artikel pro Seite, die Seiten blättern alle 4 s weiter
 - Statuszeile: Uhrzeit des letzten Abrufs, „Drucke …“, Fehlermeldungen
@@ -60,7 +62,7 @@ Dieselbe Firmware läuft auch auf einem ESP32-C3 Super Mini, ohne Display:
 | PlatformIO-Umgebung | `heltec_v2` / `heltec_v3` | `esp32c3` |
 | Taste | PRG (GPIO 0) | BOOT (GPIO 9) |
 | Status-LED | weiß, GPIO 25 | blau, GPIO 8 (schaltet bei LOW) |
-| Display | OLED 128×64 | keins |
+| Display | V2: externes SH1106-OLED 128×64 an SDA 21 / SCL 22 (V3: eingebautes OLED) | keins |
 | USB-Port am Mac | `/dev/cu.usbserial-…` | `/dev/cu.usbmodem…` |
 
 Flashen:

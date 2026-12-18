@@ -41,3 +41,9 @@
 // #define WIFI_TX_LOW 1
 // LED schaltet bei LOW (C3 Super Mini: 1)
 // #define LED_ACTIVE_LOW 1
+
+// Nur Heltec V2: externes OLED (Standard: SH1106 an SDA 21 / SCL 22, ohne Reset-Pin)
+// #define OLED_SDA 21
+// #define OLED_SCL 22
+// #define OLED_RST -1
+// #define OLED_SH1106 1   // 0 = SSD1306
