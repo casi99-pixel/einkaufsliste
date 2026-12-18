@@ -55,14 +55,14 @@ Mit der Arduino IDE: `src/main.cpp` als Sketch verwenden und diese Bibliotheken 
 
 ## Variante ESP32-C3 Super Mini
 
-Dieselbe Firmware läuft auch auf einem ESP32-C3 Super Mini, ohne Display:
+Dieselbe Firmware läuft auch auf einem ESP32-C3 Super Mini, optional mit externem SH1106-OLED (VCC an 3V3, GND an GND, SDA an GPIO 5, SCL an GPIO 6). Ohne Display läuft er wie bisher:
 
 | | Heltec WiFi Kit 32 | ESP32-C3 Super Mini |
 |---|---|---|
 | PlatformIO-Umgebung | `heltec_v2` / `heltec_v3` | `esp32c3` |
 | Taste | PRG (GPIO 0) | BOOT (GPIO 9) |
 | Status-LED | weiß, GPIO 25 | blau, GPIO 8 (schaltet bei LOW) |
-| Display | V2: externes SH1106-OLED 128×64 an SDA 21 / SCL 22 (V3: eingebautes OLED) | keins |
+| Display | V2: externes SH1106-OLED 128×64 an SDA 21 / SCL 22 (V3: eingebautes OLED) | optional: externes SH1106-OLED an SDA 5 / SCL 6 |
 | USB-Port am Mac | `/dev/cu.usbserial-…` | `/dev/cu.usbmodem…` |
 
 Flashen:

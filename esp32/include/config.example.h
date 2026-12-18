@@ -42,7 +42,9 @@
 // LED schaltet bei LOW (C3 Super Mini: 1)
 // #define LED_ACTIVE_LOW 1
 
-// Nur Heltec V2: externes OLED (Standard: SH1106 an SDA 21 / SCL 22, ohne Reset-Pin)
+// Externes OLED: Heltec V2 Standard SH1106 an SDA 21 / SCL 22, ESP32-C3 Standard SH1106 an SDA 5 / SCL 6.
+// Wer am C3 SDA 8 / SCL 9 nimmt, verliert die blaue LED und die BOOT-Taste (dann EXTERNAL_BUTTON_PIN setzen).
+// Die Werte gelten fuer das Board, das gerade gebaut wird (V2 oder C3), nicht fuer V3.
 // #define OLED_SDA 21
 // #define OLED_SCL 22
 // #define OLED_RST -1
