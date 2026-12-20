@@ -17,6 +17,15 @@ Dann auf „Drucker verbinden“ klicken, **X5** wählen und „Drucken“ drüc
 
 Beim Hinzufügen wählst du neben der Menge eine Einheit: Stk, g, kg, ml, l oder Pck. Kommazahlen gehen auch, z. B. 1,5 l. Ein Tipp auf den Namen oder die Menge eines Eintrags öffnet „Eintrag bearbeiten“. Dort änderst du Name, Menge und Einheit. Gleicher Artikel mit gleicher Einheit wird zusammengezählt.
 
+## Kategorien
+
+Kategorien sind frei benennbar, z. B. „Jutta“ für alles, was Jutta besorgt. Sie gelten für alle Listen.
+
+- Beim Hinzufügen wählst du die Kategorie im Auswahlfeld neben der Einheit, mit „+ Neue Kategorie …“ legst du eine an. Die zuletzt gewählte Kategorie bleibt eingestellt.
+- In „Eintrag bearbeiten“ änderst du die Kategorie. Du kannst einen Eintrag auch am Griff (≡) unter eine andere Überschrift ziehen.
+- Über „Kategorien“ benennst du Kategorien um oder löschst sie. Die Artikel einer gelöschten Kategorie landen bei „Ohne Kategorie“.
+- Auf dem Bon steht jede Kategorie als schwarzer Balken. Mit „Kategorie“ in den Druckoptionen druckst du nur eine Kategorie, z. B. einen Bon nur für Jutta.
+
 ## Reihenfolge ändern
 
 Jeder Eintrag hat links einen Griff (≡). Daran ziehst du ihn mit Maus oder Finger an eine andere Stelle. Mit der Tastatur geht es so: Griff mit Tab ansteuern, dann die Pfeiltasten hoch und runter. Die Reihenfolge wird synchronisiert und so auch gedruckt.

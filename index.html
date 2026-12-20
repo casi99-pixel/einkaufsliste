@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<!-- Einkaufsliste Version 1.7.0 -->
+<!-- Einkaufsliste Version 1.8.0 -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Einkaufsliste</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -63,6 +63,7 @@ dialog .row{justify-content:flex-end}
     <input type="number" id="qEdit" min="0" step="any" inputmode="decimal" aria-label="Menge" style="flex:1">
     <select id="uEdit" aria-label="Einheit"><option value="Stk">Stk</option><option value="g">g</option><option value="kg">kg</option><option value="ml">ml</option><option value="l">l</option><option value="Pck">Pck</option></select>
   </div>
+  <select id="kEdit" class="catsel" aria-label="Kategorie" style="width:100%;margin:0 0 6px"></select>
   <p id="qMsg" style="font-size:14px;color:var(--bad);min-height:1.2em;margin:0 0 8px"></p>
   <div class="row">
     <button id="qCancel" type="button">Abbrechen</button>
@@ -77,6 +78,15 @@ dialog .row{justify-content:flex-end}
   <div class="row">
     <button id="lCancel" type="button">Abbrechen</button>
     <button id="lOk" type="button" class="save">Anlegen</button>
+  </div>
+</div></dialog>
+<dialog id="cdlg"><div class="in">
+  <h2>Kategorien</h2>
+  <p style="font-size:15px;color:var(--mute);margin:0 0 12px">Frei benennbar, z. B. „Jutta“ für alles, was Jutta besorgt. Gilt für alle Listen.</p>
+  <div id="catRows"></div>
+  <div class="row">
+    <button id="cNew" type="button">+ Neue Kategorie</button>
+    <button id="cDone" type="button" class="save">Fertig</button>
   </div>
 </div></dialog>
 <dialog id="dlg"><div class="in">
@@ -128,6 +138,12 @@ li .q:hover{background:var(--bg);color:var(--ink)}
 li .x{border:0;background:none;color:var(--mute);min-width:44px;padding:0;font-size:20px}
 .empty{padding:28px;text-align:center;color:var(--mute)}
 .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+#cat{max-width:170px}
+li.grp{padding:10px 14px 6px;background:var(--bg);font:600 15px/1.2 "Inter Tight",Inter,sans-serif;justify-content:space-between;color:var(--ink)}
+li.grp .n{font:600 12px/22px Inter,sans-serif;min-width:22px;height:22px;border-radius:11px;background:var(--line);text-align:center;padding:0 6px}
+.crow{display:flex;gap:8px;margin-bottom:8px}
+.crow input{flex:1;min-height:44px!important}
+.crow button{min-width:44px}
 .row button{font-size:14px}
 </style>
 <main>
@@ -148,12 +164,14 @@ li .x{border:0;background:none;color:var(--mute);min-width:44px;padding:0;font-s
   <div class="tabs" id="tabs" role="tablist" aria-label="Listen"></div>
   <div class="ltools">
     <h2 id="curName"></h2>
+    <button id="catBtn" type="button">Kategorien</button>
     <button id="renList" type="button">Umbenennen</button>
     <button id="delList" type="button">Liste löschen</button>
   </div>
   <form id="f" autocomplete="off">
     <input type="number" id="qty" min="0" step="any" value="1" inputmode="decimal" aria-label="Menge">
     <select id="unit" aria-label="Einheit"><option value="Stk">Stk</option><option value="g">g</option><option value="kg">kg</option><option value="ml">ml</option><option value="l">l</option><option value="Pck">Pck</option></select>
+    <select id="cat" class="catsel" aria-label="Kategorie"></select>
     <input type="text" id="item" placeholder="z. B. Milch" aria-label="Artikel" required>
     <button id="add">Hinzufügen</button>
   </form>
@@ -201,6 +219,7 @@ aside{position:sticky;top:20px}
   <div class="opts">
     <label><input type="checkbox" id="onlyOpen" checked> Nur offene Artikel drucken</label>
     <label><input type="checkbox" id="withMsg" checked> Nachricht mitdrucken</label>
+    <label id="pcWrap" hidden>Kategorie <select id="printCat" aria-label="Nur diese Kategorie drucken" style="flex:1"></select></label>
     <label>Schwärze <input type="range" id="energy" min="1" max="12" value="1"></label>
     <label title="Pause pro Pixelzeile. Höher = langsamer, aber sicherer">Sendetempo <input type="range" id="speed" min="5" max="40" value="5" style="direction:rtl"></label>
   </div>
@@ -215,7 +234,7 @@ aside{position:sticky;top:20px}
 
 <script>
 {
-const VERSION='1.7.0';
+const VERSION='1.8.0';
 document.getElementById('ver').textContent='v'+VERSION;
 const W=384, U=h=>'0000'+h+'-0000-1000-8000-00805f9b34fb', SVC_ADV=U('af30'), SVC=U('ae30'), CH_W=U('ae01'), CH_N=U('ae02');
 const $=id=>document.getElementById(id);
@@ -227,7 +246,7 @@ const now=()=>Date.now();
 const newId=()=>now().toString(36)+Math.random().toString(36).slice(2,7);
 try{items=JSON.parse(ls.get(KEY))||[]}catch(e){}
 // aeltere Eintraege (ohne Zeitstempel) anpassen
-items=items.map(i=>({id:String(i.id),l:i.l||'main',t:i.t,q:i.q,e:i.e||'Stk',d:!!i.d,u:i.u||1,del:!!i.del,...(i.o!=null?{o:i.o}:{}),...(i.s?{s:true}:{})}));
+items=items.map(i=>({...i,id:String(i.id),l:i.l||'main',t:i.t,q:i.q,e:i.e||'Stk',d:!!i.d,u:i.u||1,del:!!i.del,...(i.o!=null?{o:i.o}:{}),...(i.s?{s:true}:{})}));
 if(!items.length&&!ls.get(KEY)) items=[['Milch',2],['Brot',1],['Äpfel',6]].map(([t,q])=>({id:newId(),l:'main',t,q,e:'Stk',d:false,u:1,del:false,s:true}));
 const KEY_LISTS='einkaufsliste.lists', KEY_CUR='einkaufsliste.cur';
 let lists=[];
@@ -236,7 +255,13 @@ if(!lists.length) lists=[{id:'main',name:'Einkaufsliste',u:1,del:false}];
 let cur=ls.get(KEY_CUR)||'main';
 const liveLists=()=>lists.filter(l=>!l.del).sort((a,b)=>a.id==='main'?-1:b.id==='main'?1:a.id<b.id?-1:1);
 const curList=()=>liveLists().find(l=>l.id===cur)||liveLists()[0];
-const save=()=>{ls.set(KEY,JSON.stringify(items));ls.set(KEY_LISTS,JSON.stringify(lists));ls.set(KEY_CUR,cur)};
+const KEY_CATS='einkaufsliste.cats', KEY_LASTCAT='einkaufsliste.lastcat';
+let cats=[];
+try{cats=JSON.parse(ls.get(KEY_CATS))||[]}catch(e){}
+const liveCats=()=>cats.filter(c=>!c.del).sort((a,b)=>a.id<b.id?-1:1);
+const catOf=i=>i.k&&liveCats().some(c=>c.id===i.k)?i.k:'';   // geloeschte Kategorie = ohne Kategorie
+const catName=k=>k?(liveCats().find(c=>c.id===k)?.name||''):'Ohne Kategorie';
+const save=()=>{ls.set(KEY,JSON.stringify(items));ls.set(KEY_LISTS,JSON.stringify(lists));ls.set(KEY_CATS,JSON.stringify(cats));ls.set(KEY_CUR,cur)};
 const KEY_MSG='einkaufsliste.msg';
 let msg={t:'',u:0};
 try{msg=JSON.parse(ls.get(KEY_MSG))||msg}catch(e){}
@@ -259,10 +284,11 @@ $('chips').onclick=e=>{const s=e.target.dataset.s;if(s)addItem(s,1)};
 const UNITS=['Stk','g','kg','ml','l','Pck'];
 // "2 Stk", "1,5 kg", "500 g"
 const fmtQ=i=>`${Number(i.q).toLocaleString('de-DE',{maximumFractionDigits:2})} ${i.e||'Stk'}`;
-function addItem(t,q,e='Stk'){
+function addItem(t,q,e='Stk',k=$('cat').value){
   t=t.trim(); if(!t) return;
-  const ex=live().find(i=>i.t.toLowerCase()===t.toLowerCase()&&!i.d&&(i.e||'Stk')===e);
-  if(ex){ex.q=Math.round((ex.q+q)*1000)/1000;ex.u=now()} else{const L=live();items.push({id:newId(),l:curList().id,t,q,e,d:false,u:now(),del:false,o:(L.length?L[L.length-1].o:0)+1000})}
+  if(!liveCats().some(c=>c.id===k))k='';
+  const ex=live().find(i=>i.t.toLowerCase()===t.toLowerCase()&&!i.d&&(i.e||'Stk')===e&&catOf(i)===k);
+  if(ex){ex.q=Math.round((ex.q+q)*1000)/1000;ex.u=now()} else{const L=live();items.push({id:newId(),l:curList().id,t,q,e,...(k?{k}:{}),d:false,u:now(),del:false,o:(L.length?L[L.length-1].o:0)+1000})}
   commit();
 }
 function commit(){save();render();schedulePush()}
@@ -274,20 +300,29 @@ $('f').onsubmit=e=>{e.preventDefault();const q=parseFloat(String($('qty').value)
 $('list').onchange=e=>{const it=byId(e.target.closest('li').dataset.id);if(it){it.d=e.target.checked;it.u=now();commit()}};
 /* ---------- Eintraege verschieben (Maus, Finger, Pfeiltasten) ---------- */
 // neue Position: Mittelwert der Nachbarn, so aendert sich nur der verschobene Eintrag
-function placeAt(id,ids){
-  const it=byId(id),k=ids.indexOf(id);if(!it||k<0)return;
-  const prev=byId(ids[k-1]),next=byId(ids[k+1]);
+// seq: Reihenfolge der Zeilen wie angezeigt, Ueberschriften als {h:Kategorie}, Artikel als {id}
+function placeAt(id,seq){
+  const it=byId(id);if(!it)return;
+  // Kategorie = letzte Ueberschrift davor (ganz oben: erste Gruppe); ohne Ueberschriften bleibt sie
+  let k=null;const heads=seq.filter(x=>x.h!=null);
+  if(heads.length){k=heads[0].h;for(const x of seq){if(x.id===id)break;if(x.h!=null)k=x.h}}
+  const grp=seq.filter(x=>x.id&&(k===null||(x.id===id?k:catOf(byId(x.id)))===k)).map(x=>x.id);
+  const j=grp.indexOf(id);
+  const prev=byId(grp[j-1]),next=byId(grp[j+1]);
   const o=prev&&next?(prev.o+next.o)/2:prev?prev.o+1000:next?next.o-1000:1000;
-  if(o===it.o)return;
+  const kChanged=k!==null&&k!==catOf(it);
+  if(o===it.o&&!kChanged)return;
+  if(kChanged){if(k)it.k=k;else delete it.k}
   it.o=o;it.u=now();commit();
 }
+const seqOf=()=>[...$('list').children].map(x=>x.dataset.id?{id:x.dataset.id}:x.dataset.h!=null?{h:x.dataset.h}:null).filter(Boolean);
 let drag=null;
 $('list').addEventListener('pointerdown',e=>{
   const h=e.target.closest('.h');if(!h||e.button>0)return;
   e.preventDefault();
   const li=h.closest('li');
   h.setPointerCapture(e.pointerId);
-  drag={li,id:li.dataset.id,y0:e.clientY,top0:li.getBoundingClientRect().top,before:[...$('list').children].map(x=>x.dataset.id).join()};
+  drag={li,id:li.dataset.id,y0:e.clientY,top0:li.getBoundingClientRect().top,before:JSON.stringify(seqOf())};
   li.classList.add('drag');$('list').classList.add('dragging');
 });
 $('list').addEventListener('pointermove',e=>{
@@ -308,24 +343,24 @@ function endDrag(){
   if(!drag)return;
   const {li,id,before}=drag;drag=null;
   li.style.transform='';li.classList.remove('drag');$('list').classList.remove('dragging');
-  const ids=[...$('list').children].map(x=>x.dataset.id);
-  if(ids.join()!==before) placeAt(id,ids);
+  const seq=seqOf();
+  if(JSON.stringify(seq)!==before) placeAt(id,seq);
 }
 $('list').addEventListener('pointerup',endDrag);
 $('list').addEventListener('pointercancel',endDrag);
 $('list').addEventListener('keydown',e=>{
   const h=e.target.closest('.h');if(!h||(e.key!=='ArrowUp'&&e.key!=='ArrowDown'))return;
   e.preventDefault();
-  const ids=live().map(i=>i.id),id=h.closest('li').dataset.id,k=ids.indexOf(id),j=k+(e.key==='ArrowUp'?-1:1);
-  if(j<0||j>=ids.length)return;
-  ids.splice(k,1);ids.splice(j,0,id);placeAt(id,ids);
+  const seq=seqOf(),id=h.closest('li').dataset.id,k=seq.findIndex(x=>x.id===id),j=k+(e.key==='ArrowUp'?-1:1);
+  if(j<0||j>=seq.length||(j===0&&seq[0].h!=null))return;
+  [seq[k],seq[j]]=[seq[j],seq[k]];placeAt(id,seq);
   document.querySelector(`#list li[data-id="${CSS.escape(id)}"] .h`)?.focus();
 });
 // Menge/Einheit eines Eintrags aendern
 let qId=null;
 function openQty(id,focusOn='q'){
   const it=byId(id);if(!it)return;qId=id;
-  $('tEdit').value=it.t;$('qEdit').value=it.q;$('uEdit').value=it.e||'Stk';$('qMsg').textContent='';
+  $('tEdit').value=it.t;$('qEdit').value=it.q;$('uEdit').value=it.e||'Stk';$('kEdit').value=catOf(it);$('qMsg').textContent='';
   $('qdlg').showModal();setTimeout(()=>(focusOn==='t'?$('tEdit'):$('qEdit')).select(),50);
 }
 $('qCancel').onclick=()=>$('qdlg').close();
@@ -334,7 +369,10 @@ $('qOk').onclick=()=>{
   const it=byId(qId),q=parseFloat(String($('qEdit').value).replace(',','.')),t=$('tEdit').value.trim();
   if(!t){$('qMsg').textContent='Bitte einen Namen eingeben.';return}
   if(!(q>0)){$('qMsg').textContent='Bitte eine Menge größer als 0 eingeben.';return}
-  if(it&&(it.t!==t||it.q!==q||(it.e||'Stk')!==$('uEdit').value)){it.t=t;it.q=q;it.e=$('uEdit').value;it.u=now();commit()}
+  const k=$('kEdit').value;
+  if(it&&(it.t!==t||it.q!==q||(it.e||'Stk')!==$('uEdit').value||catOf(it)!==k)){
+    if(catOf(it)!==k){if(k)it.k=k;else delete it.k;const g=live().filter(x=>x!==it&&catOf(x)===k);it.o=(g.length?g[g.length-1].o:0)+1000}   // ans Ende der neuen Gruppe
+    it.t=t;it.q=q;it.e=$('uEdit').value;it.u=now();commit()}
   $('qdlg').close();
 };
 $('list').onclick=e=>{
@@ -355,6 +393,8 @@ function openListDlg(mode){
   $('lOk').className='save'+(mode==='del'?' danger':'');
   if(mode==='new'){$('lTitle').textContent='Neue Liste';$('lName').value='';$('lOk').textContent='Anlegen'}
   if(mode==='ren'){$('lTitle').textContent='Liste umbenennen';$('lName').value=c.name;$('lOk').textContent='Speichern'}
+  if(mode==='cat'){$('lTitle').textContent='Neue Kategorie';$('lName').value='';$('lName').placeholder='z. B. Jutta';$('lOk').textContent='Anlegen'}
+  else $('lName').placeholder='z. B. Drogerie';
   if(mode==='del'){$('lTitle').textContent='Liste löschen?';const n=live().length;$('lText').textContent=`„${c.name}“ mit ${n} Artikel${n===1?'':'n'} wird auf allen Geräten gelöscht.`;$('lOk').textContent='Löschen'}
   $('ldlg').showModal();
   if(mode!=='del')setTimeout(()=>$('lName').focus(),50);
@@ -371,6 +411,14 @@ $('lCancel').onclick=()=>$('ldlg').close();
 $('lName').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('lOk').click()}};
 $('lOk').onclick=()=>{
   const name=$('lName').value.trim(),t=now();
+  if(lMode==='cat'){
+    if(!name){$('lMsg').textContent='Bitte einen Namen eingeben.';return}
+    if(liveCats().some(c=>c.name.toLowerCase()===name.toLowerCase())){$('lMsg').textContent='Diese Kategorie gibt es schon.';return}
+    const c={id:newId(),name,u:t,del:false};cats.push(c);
+    $('ldlg').close();commit();
+    if(catTarget){catTarget.value=c.id;if(catTarget.id==='cat')ls.set(KEY_LASTCAT,c.id)}
+    renderCatRows();return;
+  }
   if(lMode!=='del'){
     if(!name){$('lMsg').textContent='Bitte einen Namen eingeben.';return}
     if(liveLists().some(l=>l.name.toLowerCase()===name.toLowerCase()&&(lMode==='new'||l.id!==cur))){$('lMsg').textContent='Diesen Namen gibt es schon.';return}
@@ -386,16 +434,64 @@ $('lOk').onclick=()=>{
   $('ldlg').close();commit();
 };
 
+/* ---------- Kategorien ---------- */
+let catTarget=null;
+function renderCatSelects(){
+  const C=liveCats(),opts=`<option value="">Ohne Kategorie</option>`+C.map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')+`<option value="+">+ Neue Kategorie …</option>`;
+  for(const sel of [$('cat'),$('kEdit')]){const v=sel.value;sel.innerHTML=opts;sel.value=C.some(c=>c.id===v)?v:''}
+  const pv=$('printCat').value;
+  $('printCat').innerHTML=`<option value="">Alle</option>`+C.map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')+`<option value="-">Ohne Kategorie</option>`;
+  $('printCat').value=pv==='-'||C.some(c=>c.id===pv)?pv:'';
+  $('pcWrap').hidden=!C.length;
+}
+for(const sel of [$('cat'),$('kEdit')]) sel.addEventListener('change',()=>{
+  if(sel.value==='+'){catTarget=sel;sel.value='';openListDlg('cat');return}
+  if(sel.id==='cat')ls.set(KEY_LASTCAT,sel.value);
+});
+$('printCat').onchange=()=>drawReceipt();
+function renderCatRows(){
+  const C=liveCats();
+  $('catRows').innerHTML=C.length?C.map(c=>`<div class="crow" data-c="${esc(c.id)}"><input type="text" maxlength="30" value="${esc(c.name)}" aria-label="Name der Kategorie"><button type="button" class="cdel" aria-label="${esc(c.name)} löschen">Löschen</button></div>`).join(''):'<p style="color:var(--mute)">Noch keine Kategorien.</p>';
+}
+$('catBtn').onclick=()=>{renderCatRows();$('cdlg').showModal()};
+$('cDone').onclick=()=>{document.activeElement?.blur();$('cdlg').close()};
+$('cNew').onclick=()=>{catTarget=null;openListDlg('cat')};
+$('catRows').addEventListener('change',e=>{
+  const row=e.target.closest('.crow');if(!row||e.target.tagName!=='INPUT')return;
+  const c=cats.find(x=>x.id===row.dataset.c),name=e.target.value.trim();
+  if(!c)return;
+  if(!name||liveCats().some(x=>x!==c&&x.name.toLowerCase()===name.toLowerCase())){e.target.value=c.name;return}
+  if(name!==c.name){c.name=name;c.u=now();commit()}
+});
+$('catRows').addEventListener('click',e=>{
+  const b=e.target.closest('.cdel');if(!b)return;
+  // erst nachfragen: zweiter Klick loescht
+  if(!b.classList.contains('danger')){b.classList.add('danger');b.textContent='Wirklich löschen?';return}
+  const c=cats.find(x=>x.id===b.closest('.crow').dataset.c);if(!c)return;
+  c.del=true;c.u=now();commit();renderCatRows();   // Artikel landen bei "Ohne Kategorie"
+});
+
 function renderTabs(){
   const L=liveLists(),c=curList();cur=c.id;
   $('tabs').innerHTML=L.map(l=>`<button type="button" role="tab" data-l="${esc(l.id)}" aria-selected="${l.id===c.id}">${esc(l.name)}<span class="n">${live(l.id).filter(i=>!i.d).length}</span></button>`).join('')+'<button type="button" id="newList">+ Neue Liste</button>';
   $('curName').textContent=c.name;
   $('delList').disabled=L.length<2;
 }
+// nach Kategorien gruppieren (Reihenfolge der Kategorien, "Ohne Kategorie" zuletzt), innerhalb nach Position
+function groupItems(L){
+  const C=liveCats().map(c=>c.id),rank=i=>{const k=catOf(i);return k?C.indexOf(k):C.length};
+  return L.map((i,n)=>[i,n]).sort((a,b)=>rank(a[0])-rank(b[0])||a[1]-b[1]).map(x=>x[0]);
+}
 function render(){
   renderTabs();
-  const items=live();
-  $('list').innerHTML=items.length?items.map(i=>`<li data-id="${i.id}" class="${i.d?'done':''}"><button class="h" type="button" aria-label="${esc(i.t)} verschieben (Pfeiltasten)" title="Ziehen zum Verschieben">≡</button><input type="checkbox" ${i.d?'checked':''} aria-label="erledigt"><button type="button" class="t" aria-label="${esc(i.t)} bearbeiten">${esc(i.t)}</button><button type="button" class="q" aria-label="Menge ändern: ${esc(fmtQ(i))}">${esc(fmtQ(i))}</button><button class="x" aria-label="löschen">×</button></li>`).join(''):'<li class="empty">Die Liste ist leer.</li>';
+  renderCatSelects();
+  const items=groupItems(live());
+  const grouped=items.some(i=>catOf(i));
+  let last=null;
+  $('list').innerHTML=items.length?items.map(i=>{
+    const k=catOf(i);let h='';
+    if(grouped&&k!==last){last=k;const n=items.filter(x=>catOf(x)===k&&!x.d).length;h=`<li class="grp" data-h="${esc(k)}"><span>${esc(catName(k))}</span><span class="n">${n}</span></li>`}
+    return h+`<li data-id="${i.id}" class="${i.d?'done':''}"><button class="h" type="button" aria-label="${esc(i.t)} verschieben (Pfeiltasten)" title="Ziehen zum Verschieben">≡</button><input type="checkbox" ${i.d?'checked':''} aria-label="erledigt"><button type="button" class="t" aria-label="${esc(i.t)} bearbeiten">${esc(i.t)}</button><button type="button" class="q" aria-label="Menge ändern: ${esc(fmtQ(i))}">${esc(fmtQ(i))}</button><button class="x" aria-label="löschen">×</button></li>`}).join(''):'<li class="empty">Die Liste ist leer.</li>';
   drawReceipt();
   updatePrintBtn();
 }
@@ -410,7 +506,11 @@ function drawReceipt(mode){
   // mode: 'msg' = nur Nachricht, sonst Liste (+ Nachricht, wenn angehakt)
   const msgOnly=mode==='msg';
   const cv=$('cv'),ctx=cv.getContext('2d');
-  const list=msgOnly?[]:$('onlyOpen').checked?live().filter(i=>!i.d):live();
+  const pc=$('printCat').value;
+  let list=msgOnly?[]:groupItems($('onlyOpen').checked?live().filter(i=>!i.d):live());
+  if(pc)list=list.filter(i=>catOf(i)===(pc==='-'?'':pc));
+  // Ueberschriften nur, wenn mehr als eine Gruppe auf dem Bon steht
+  const grouped=!pc&&new Set(list.map(catOf)).size>1;
   const F='"Inter",system-ui,sans-serif';
   // Layout vorab berechnen
   ctx.font=`600 26px ${F}`;
@@ -419,7 +519,8 @@ function drawReceipt(mode){
   ctx.font=`500 32px ${F}`;   // Nachricht groesser als die Artikel
   const mLines=showMsg?msg.t.trim().split('\n').flatMap(p=>p.trim()?wrap(ctx,p.trim(),W-32):['']):[];
   const msgH=showMsg?(msgOnly?0:30)+(msgOnly?0:30)+mLines.length*40+10:0;
-  const h=24+46+30+14+(msgOnly?0:rows.reduce((s,r)=>s+r.lines.length*32+10,0)+(list.length?0:40))+msgH+40;
+  const nGroups=grouped?new Set(list.map(catOf)).size:0;
+  const h=24+46+30+14+(pc&&!msgOnly?34:0)+nGroups*48+(msgOnly?0:rows.reduce((s,r)=>s+r.lines.length*32+10,0)+(list.length?0:40))+msgH+40;
   cv.height=h;
   ctx.fillStyle='#fff';ctx.fillRect(0,0,W,h);ctx.fillStyle='#000';ctx.strokeStyle='#000';
   let y=24;
@@ -432,9 +533,18 @@ function drawReceipt(mode){
   ctx.font=`400 20px ${F}`;
   ctx.fillText(d.toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long'}),W/2,y);y+=30;
   ctx.lineWidth=3;ctx.setLineDash([8,6]);ctx.beginPath();ctx.moveTo(8,y);ctx.lineTo(W-8,y);ctx.stroke();ctx.setLineDash([]);y+=14;
+  if(pc&&!msgOnly){ctx.font=`600 24px ${F}`;ctx.fillText(catName(pc==='-'?'':pc),W/2,y);y+=34}
   ctx.textAlign='left';
   if(!list.length&&!msgOnly){ctx.font=`400 22px ${F}`;ctx.fillText('(nichts offen)',16,y);y+=40}
+  let lastK=null;
   for(const r of rows){
+    const k=catOf(r.i);
+    if(grouped&&k!==lastK){
+      // Kategorie als schwarzer Balken mit weisser Schrift
+      lastK=k;ctx.fillStyle='#000';ctx.fillRect(4,y+2,W-8,34);ctx.fillStyle='#fff';ctx.font=`600 24px ${F}`;
+      let t=catName(k);while(t.length>1&&ctx.measureText(t).width>W-32)t=t.slice(0,-1);
+      ctx.fillText(t,14,y+7);ctx.fillStyle='#000';y+=48;
+    }
     ctx.lineWidth=3;ctx.strokeRect(12,y+3,24,24);
     if(r.i.d){ctx.beginPath();ctx.moveTo(16,y+15);ctx.lineTo(23,y+23);ctx.lineTo(33,y+7);ctx.stroke()}
     ctx.font=`600 26px ${F}`;
@@ -588,7 +698,7 @@ async function findOrCreateGist(){
     if(g) return g.id;
     if(list.length<100) break;
   }
-  const g=await gh('/gists',{method:'POST',body:JSON.stringify({description:GIST_DESC,public:false,files:{[GIST_FILE]:{content:JSON.stringify({v:2,lists,items})}}})});
+  const g=await gh('/gists',{method:'POST',body:JSON.stringify({description:GIST_DESC,public:false,files:{[GIST_FILE]:{content:JSON.stringify({v:2,lists,items,cats})}}})});
   return g.id;
 }
 async function readRemote(){
@@ -596,7 +706,7 @@ async function readRemote(){
   const f=g.files[GIST_FILE];
   let c=f?.content||'{}';
   if(f?.truncated) c=await (await fetch(f.raw_url,{cache:'no-store'})).text();
-  try{const o=JSON.parse(c);return {lists:o.lists||[],items:(o.items||[]).map(i=>({...i,id:String(i.id),l:i.l||'main'})),print:o.print||null,msg:o.msg||null}}catch(e){return {lists:[],items:[],print:null,msg:null}}
+  try{const o=JSON.parse(c);return {lists:o.lists||[],cats:o.cats||[],items:(o.items||[]).map(i=>({...i,id:String(i.id),l:i.l||'main'})),print:o.print||null,msg:o.msg||null}}catch(e){return {lists:[],cats:[],items:[],print:null,msg:null}}
 }
 async function sync(){
   if(!token||!gistId||syncing) return;
@@ -612,11 +722,11 @@ async function sync(){
     // unveraenderte Beispielartikel nicht in eine bestehende Liste mischen
     if(remote.length) items=items.filter(i=>!(i.s&&i.u===1));
     const remoteStr=JSON.stringify(merge(remote,[]));   // vor fixOrder festhalten, damit neue Reihenfolgen hochgeladen werden
-    const merged=merge(items,remote), mergedL=merge(lists,r.lists);
+    const merged=merge(items,remote), mergedL=merge(lists,r.lists), mergedC=merge(cats,r.cats);
     items=merged;fixOrder();
     let msgChangedSkip=false;
-    let changed=JSON.stringify(merged)!==remoteStr||JSON.stringify(mergedL)!==JSON.stringify(merge(r.lists,[]));
-    items=merged;lists=mergedL;save();render();
+    let changed=JSON.stringify(merged)!==remoteStr||JSON.stringify(mergedL)!==JSON.stringify(merge(r.lists,[]))||JSON.stringify(mergedC)!==JSON.stringify(merge(r.cats,[]));
+    items=merged;lists=mergedL;cats=mergedC;save();render();
     // Schutz vor Endlos-Schleifen: automatische Uploads (ohne eigene Aenderung) hoechstens 3 pro Minute
     const auto=!dirty&&!jobPending;
     autoWrites=autoWrites.filter(t=>now()-t<60000);
@@ -624,7 +734,7 @@ async function sync(){
     if((changed||dirty||msgChanged)&&!msgChangedSkip){
       if(auto)autoWrites.push(now());
       dirty=false;
-      await gh('/gists/'+gistId,{method:'PATCH',body:JSON.stringify({files:{[GIST_FILE]:{content:JSON.stringify({v:2,lists,items,msg,...(printJob?{print:printJob}:{})})}}})});
+      await gh('/gists/'+gistId,{method:'PATCH',body:JSON.stringify({files:{[GIST_FILE]:{content:JSON.stringify({v:2,lists,items,cats,msg,...(printJob?{print:printJob}:{})})}}})});
       if(jobPending){jobPending=false;status('Druckauftrag an den ESP32 gesendet. Er druckt in den nächsten Sekunden.')}
     }
     syncState('ok','Synchron · '+new Date().toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'}));
@@ -646,15 +756,16 @@ $('sSave').onclick=async()=>{
     $('dlg').close();
   }catch(e){token=ls.get(KEY_TOK);gistId=ls.get(KEY_GIST);$('sMsg').className='err';$('sMsg').textContent=e.message}
 };
-$('espPrint').onclick=()=>{printJob={id:newId(),at:now(),listId:curList().id,listName:curList().name,onlyOpen:$('onlyOpen').checked,withMsg:$('withMsg').checked};jobPending=true;status('Sende Druckauftrag …');schedulePush()};
+$('espPrint').onclick=()=>{printJob={id:newId(),at:now(),listId:curList().id,listName:curList().name,onlyOpen:$('onlyOpen').checked,withMsg:$('withMsg').checked,catId:$('printCat').value};jobPending=true;status('Sende Druckauftrag …');schedulePush()};
 // regelmaessig und beim Zurueckkehren in die App abgleichen
 setInterval(()=>{if(document.visibilityState==='visible')sync()},20000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')sync()});
 window.addEventListener('focus',sync);
 if(token&&gistId){syncState('warn','Verbinde …');sync()}
 
-document.fonts?.ready.then(drawReceipt);
+document.fonts?.ready.then(()=>drawReceipt());
 render();
+{const lc=ls.get(KEY_LASTCAT);if(lc&&liveCats().some(c=>c.id===lc))$('cat').value=lc}
 }
 </script>
 </body>
