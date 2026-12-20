@@ -65,7 +65,7 @@
 #define WIFI_TX_LOW BOARD_C3
 #endif
 
-static const char *FW_VERSION = "1.11.0";
+static const char *FW_VERSION = "1.12.0";
 
 // ---------- Board-Pins ----------
 #if BOARD_C3
@@ -198,7 +198,35 @@ struct Item {
   bool d;
   double o;                        // Reihenfolge aus der Web-App
   String e;                        // Einheit: Stk, g, kg, ml, l, Pck
+  String k;                        // Kategorie-ID ("" = ohne Kategorie)
 };
+struct CatInfo {
+  String id;
+  String name;
+};
+std::vector<CatInfo> cats;         // nur nicht geloeschte Kategorien, nach ID sortiert (= Reihenfolge der Web-App)
+
+// Position der Kategorie; ohne/unbekannte Kategorie kommt zuletzt
+int catRank(const String &k) {
+  for (size_t j = 0; j < cats.size(); j++) if (cats[j].id == k) return j;
+  return cats.size();
+}
+// Kategorie-ID, "" wenn keine oder geloeschte
+String catOf(const Item &i) { return catRank(i.k) < (int)cats.size() ? i.k : String(""); }
+String catName(const String &k) {
+  for (auto &c : cats) if (c.id == k) return c.name;
+  return "Ohne Kategorie";
+}
+// die ersten n Zeichen (UTF-8-sicher)
+String utf8Prefix(const String &s, int n) {
+  int i = 0;
+  while (i < (int)s.length() && n > 0) {
+    i++;
+    while (i < (int)s.length() && (s[i] & 0xC0) == 0x80) i++;
+    n--;
+  }
+  return s.substring(0, i);
+}
 
 // "2 Stk", "1,5 kg", "500 g"
 String fmtQty(const Item &i) {
@@ -285,6 +313,8 @@ void drawDisplay() {
       int idx = page * perPage + k;
       if (idx >= (int)open.size()) break;
       String line = fmtQty(*open[idx]) + " " + open[idx]->t;   // "500 g Mehl"
+      String k = catOf(*open[idx]);
+      if (k.length()) line = utf8Prefix(catName(k), 2) + " " + line;   // "Ju 500 g Mehl"
       // auf Displaybreite kuerzen (UTF-8-sicher ueber Pixelbreite)
       while (oled.getUTF8Width(line.c_str()) > 126 && line.length() > 3) {
         line.remove(line.length() - 1);
@@ -460,7 +490,7 @@ bool findGist() {
   return false;
 }
 
-void printList(bool onlyOpen, bool withMsg = true, bool msgOnly = false, const String &listId = "");
+void printList(bool onlyOpen, bool withMsg = true, bool msgOnly = false, const String &listId = "", const String &catId = "");
 
 // Holt die Liste. Liefert true, wenn sich etwas geaendert hat.
 bool fetchList() {
@@ -492,13 +522,25 @@ bool fetchList() {
     return a.id < b.id;
   });
 
+  cats.clear();
+  for (JsonObject c : list["cats"].as<JsonArray>()) {
+    if (c["del"] | false) continue;
+    cats.push_back({String((const char *)(c["id"] | "")), String((const char *)(c["name"] | ""))});
+  }
+  std::sort(cats.begin(), cats.end(), [](const CatInfo &a, const CatInfo &b) { return a.id < b.id; });
+
   items.clear();
   for (JsonObject i : list["items"].as<JsonArray>()) {
     if (i["del"] | false) continue;
-    items.push_back({String((const char *)(i["l"] | "main")), String((const char *)(i["t"] | "")), i["q"] | 1.0, i["d"] | false, i["o"] | 0.0, String((const char *)(i["e"] | "Stk"))});
+    items.push_back({String((const char *)(i["l"] | "main")), String((const char *)(i["t"] | "")), i["q"] | 1.0, i["d"] | false, i["o"] | 0.0,
+                     String((const char *)(i["e"] | "Stk")), String((const char *)(i["k"] | ""))});
   }
-  // Reihenfolge wie in der Web-App (Eintraege ohne Wert behalten ihre Reihenfolge)
-  std::stable_sort(items.begin(), items.end(), [](const Item &a, const Item &b) { return a.o < b.o; });
+  // wie in der Web-App: nach Kategorie gruppiert ("Ohne Kategorie" zuletzt), darin nach Position
+  std::stable_sort(items.begin(), items.end(), [](const Item &a, const Item &b) {
+    int ra = catRank(a.k), rb = catRank(b.k);
+    if (ra != rb) return ra < rb;
+    return a.o < b.o;
+  });
   message = (const char *)(list["msg"]["t"] | "");
   message.trim();
   time(&lastSync);
@@ -517,7 +559,8 @@ bool fetchList() {
       // nur frische Auftraege drucken (nicht alte nach einem Neustart)
       if (nowMs > 1.6e12 && nowMs - at < 120000.0) {
         drawDisplay();
-        printList(job["onlyOpen"] | true, job["withMsg"] | true, job["msgOnly"] | false, String((const char *)(job["listId"] | "")));
+        printList(job["onlyOpen"] | true, job["withMsg"] | true, job["msgOnly"] | false, String((const char *)(job["listId"] | "")),
+                  String((const char *)(job["catId"] | "")));
       }
     }
   }
@@ -692,7 +735,8 @@ void sendCanvas(GFXcanvas1 &cv) {
   }
 }
 
-void printList(bool onlyOpen, bool withMsg, bool msgOnly, const String &listId) {
+// catId: "" = alle Kategorien, "-" = nur ohne Kategorie, sonst nur diese Kategorie
+void printList(bool onlyOpen, bool withMsg, bool msgOnly, const String &listId, const String &catId) {
   // welche Liste? Auftrag aus der Web-App nennt sie, die Taste nimmt die angezeigte
   String lid = listId.length() ? listId : curList().id;
   String lname = "Einkaufsliste";
@@ -741,6 +785,34 @@ void printList(bool onlyOpen, bool withMsg, bool msgOnly, const String &listId) 
     for (int x = 8; x < 376; x += 14) cv.fillRect(x, 66, 8, 3, 1);
     sendCanvas(cv);
   }
+  // nur eine Kategorie: ihren Namen unter den Kopf
+  String onlyCat = catId == "-" ? String("") : catId;
+  if (!msgOnly && catId.length()) {
+    GFXcanvas1 cv(384, 34);
+    cv.fillScreen(0);
+    cv.cp437(true);
+    cv.setTextColor(1);
+    cv.setTextWrap(false);
+    String n = toCp437(catName(onlyCat));
+    if (n.length() > 21) n = n.substring(0, 21);
+    cv.setTextSize(3);
+    cv.setCursor(max(0, (384 - (int)n.length() * 18) / 2), 6);
+    cv.print(n);
+    sendCanvas(cv);
+  }
+  // Ueberschriften nur, wenn mehr als eine Kategorie auf dem Bon steht
+  bool grouped = false;
+  {
+    String first;
+    bool any = false;
+    for (auto &i : items) {
+      if (msgOnly || catId.length() || i.l != lid || (onlyOpen && i.d)) continue;
+      String k = catOf(i);
+      if (!any) { first = k; any = true; }
+      else if (k != first) { grouped = true; break; }
+    }
+  }
+  String lastCat = "\x01";   // noch keine Gruppe
 
   // Artikel
   int count = 0;
@@ -748,6 +820,24 @@ void printList(bool onlyOpen, bool withMsg, bool msgOnly, const String &listId) 
     if (msgOnly) break;
     if (i.l != lid) continue;
     if (onlyOpen && i.d) continue;
+    String k = catOf(i);
+    if (catId.length() && k != onlyCat) continue;
+    if (grouped && k != lastCat) {
+      // Kategorie als schwarzer Balken mit weisser Schrift
+      lastCat = k;
+      GFXcanvas1 cv(384, 46);
+      cv.fillScreen(0);
+      cv.cp437(true);
+      cv.setTextWrap(false);
+      cv.fillRect(4, 4, 376, 34, 1);
+      cv.setTextColor(0);
+      cv.setTextSize(3);
+      String n = toCp437(catName(k));
+      if (n.length() > 20) n = n.substring(0, 20);
+      cv.setCursor(12, 10);
+      cv.print(n);
+      sendCanvas(cv);
+    }
     count++;
     String q = fmtQty(i);
     // Textbreite: 384 px minus Kaestchen (40) und Menge rechts; Groesse 3 = 18 px pro Zeichen
