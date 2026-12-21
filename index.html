@@ -205,7 +205,7 @@ aside{position:sticky;top:20px}
 .opts{display:grid;gap:10px;margin:16px 0}
 .opts label{display:flex;align-items:center;gap:10px;font-size:15px}
 .opts input[type=range]{flex:1;accent-color:var(--acc)}
-#espPrint,#printMsg{width:100%;margin-top:8px;font-weight:600}
+#espPrint,#printMsg,#waShare{width:100%;margin-top:8px;font-weight:600}
 #espPrint[hidden]{display:none}
 #print{width:100%;min-height:56px;background:var(--acc);color:var(--acc-ink);border:0;font-weight:600;font-size:18px}
 #status{margin:10px 0 0;font-size:14px;color:var(--mute);min-height:1.5em}
@@ -226,6 +226,7 @@ aside{position:sticky;top:20px}
   <button id="print" disabled>Drucken</button>
   <button id="printMsg" disabled>Nur Nachricht drucken</button>
   <button id="espPrint" hidden>Auf ESP32-Drucker drucken</button>
+  <button id="waShare" type="button" title="Sendet die Liste wie in der Vorschau als Text (Momentaufnahme)">Per WhatsApp senden</button>
   <div class="bar"><i id="prog"></i></div>
   <p id="status"></p>
   <p class="hint">Drucken geht in Chrome oder Edge am Mac/PC und auf dem iPhone im Browser Bluefy (Web Bluetooth). Funprint und andere Apps vorher schließen.</p>
@@ -234,7 +235,7 @@ aside{position:sticky;top:20px}
 
 <script>
 {
-const VERSION='1.9.0';
+const VERSION='1.10.0';
 document.getElementById('ver').textContent='v'+VERSION;
 const W=384, U=h=>'0000'+h+'-0000-1000-8000-00805f9b34fb', SVC_ADV=U('af30'), SVC=U('ae30'), CH_W=U('ae01'), CH_N=U('ae02');
 const $=id=>document.getElementById(id);
@@ -765,6 +766,26 @@ $('sSave').onclick=async()=>{
     $('dlg').close();
   }catch(e){token=ls.get(KEY_TOK);gistId=ls.get(KEY_GIST);$('sMsg').className='err';$('sMsg').textContent=e.message}
 };
+/* ---------- Per WhatsApp senden (Text-Momentaufnahme, gleiche Auswahl wie die Druckvorschau) ---------- */
+function shareText(){
+  const pc=$('printCat').value;
+  let list=groupItems($('onlyOpen').checked?live().filter(i=>!i.d):live());
+  if(pc)list=list.filter(i=>catOf(i)===(pc==='-'?'':pc));
+  const grouped=!pc&&new Set(list.map(catOf)).size>1;
+  const d=new Date().toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long'});
+  const out=[`🛒 *${curList().name}*`+(pc?` – ${catName(pc==='-'?'':pc)}`:''),d,''];
+  let last=null;
+  for(const i of list){
+    const k=catOf(i);
+    if(grouped&&k!==last){if(last!==null)out.push('');last=k;out.push(`*${catName(k)}*`)}
+    const q=(Number(i.q)===1&&(i.e||'Stk')==='Stk')?'':` (${fmtQ(i)})`;
+    out.push(`${i.d?'✓':'•'} ${i.t}${q}`);
+  }
+  if(!list.length)out.push('(nichts offen)');
+  if(msg.t.trim()&&$('withMsg').checked)out.push('','📝 '+msg.t.trim());
+  return out.join('\n');
+}
+$('waShare').onclick=()=>{window.open('https://wa.me/?text='+encodeURIComponent(shareText()),'_blank','noopener')};
 $('espPrint').onclick=()=>{printJob={id:newId(),at:now(),listId:curList().id,listName:curList().name,onlyOpen:$('onlyOpen').checked,withMsg:$('withMsg').checked,catId:$('printCat').value};jobPending=true;status('Sende Druckauftrag …');schedulePush()};
 // regelmaessig und beim Zurueckkehren in die App abgleichen
 setInterval(()=>{if(document.visibilityState==='visible')sync()},20000);
