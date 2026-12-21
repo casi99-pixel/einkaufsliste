@@ -1082,9 +1082,12 @@ void otaShow(const String &s) {
 void startOta() {
   if (!OTA_ENABLE || otaStarted || WiFi.status() != WL_CONNECTED) return;
   ArduinoOTA.setHostname(OTA_HOSTNAME);
+  ArduinoOTA.setTimeout(10000);       // Standard 1 s ist bei knappem WLAN zu kurz (Abbruch "Empfang")
   ArduinoOTA.onStart([]() {
     otaRunning = true;
-    disconnectPrinterFwd();          // Bluetooth freigeben, sonst stockt das Update
+    disconnectPrinterFwd();
+    NimBLEDevice::deinit(true);      // Bluetooth ganz aus: Funk gehoert dem WLAN (Neustart folgt ohnehin)
+    WiFi.setTxPower(WIFI_POWER_19_5dBm);   // fuer die Dauer des Updates volle Sendeleistung
     if (LED_PIN >= 0) ledSet(true);
     otaShow("startet ...");
   });
@@ -1101,6 +1104,8 @@ void startOta() {
     const char *msg = e == OTA_BEGIN_ERROR ? "kein Platz" :
                       e == OTA_CONNECT_ERROR ? "Verbindung" : e == OTA_RECEIVE_ERROR ? "Empfang" : "Abschluss";
     setStatus(String("OTA-Fehler: ") + msg);
+    delay(3000);
+    ESP.restart();                   // Bluetooth und Sendeleistung sauber neu starten
   });
   ArduinoOTA.begin();
   otaStarted = true;
