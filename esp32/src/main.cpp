@@ -61,12 +61,19 @@
 #ifndef LED_ACTIVE_LOW
 #define LED_ACTIVE_LOW BOARD_C3    // C3 Super Mini: LED leuchtet bei LOW
 #endif
-// Viele C3-Mini-Boards verbinden sich nur mit reduzierter Sendeleistung zuverlaessig mit dem WLAN
+// WLAN-Sendeleistung: WIFI_TX_POWER (z. B. WIFI_POWER_15dBm) oder WIFI_TX_LOW 1 (= 8,5 dBm).
+// C3 Super Mini: Standard 15 dBm (8,5 dBm war zu schwach, Router verlor das Board, 2026-12-21)
+#if BOARD_C3 && !defined(WIFI_TX_POWER) && !defined(WIFI_TX_LOW)
+#define WIFI_TX_POWER WIFI_POWER_15dBm
+#endif
 #ifndef WIFI_TX_LOW
-#define WIFI_TX_LOW BOARD_C3
+#define WIFI_TX_LOW 0
 #endif
 
-// OTA-Update per WLAN (ohne Passwort, nur im eigenen WLAN erreichbar)
+// OTA-Update per WLAN (ohne Passwort, nur im eigenen WLAN erreichbar). 0 = aus
+#ifndef OTA_ENABLE
+#define OTA_ENABLE 1
+#endif
 #ifndef OTA_HOSTNAME
 #if BOARD_C3
 #define OTA_HOSTNAME "einkaufsliste-c3"
@@ -75,7 +82,7 @@
 #endif
 #endif
 
-static const char *FW_VERSION = "1.13.1";
+static const char *FW_VERSION = "1.13.4";
 
 // ---------- Board-Pins ----------
 #if BOARD_C3
@@ -427,13 +434,50 @@ class ContentGrabber : public Stream {   // HTTPClient::writeToStream erwartet e
         break;
       case 1: if (c == ':') st = 2; else if (!isspace(c)) st = 0; break;
       case 2: if (c == '"') { st = 3; out.reserve(4096); } else if (!isspace(c)) st = 0; break;
-      case 3:
-        if (esc) { esc = false; out += (char)c; }
-        else if (c == '\\') { esc = true; out += (char)c; }
+      case 3:   // Wert lesen und JSON-Escapes direkt aufloesen (spart eine zweite Kopie im Speicher)
+        if (uLeft) {
+          int h = hexVal(c);
+          if (h < 0) { uLeft = 0; break; }
+          uVal = (uVal << 4) | h;
+          if (--uLeft == 0) putCodepoint(uVal);
+        } else if (esc) {
+          esc = false;
+          switch (c) {
+            case 'n': out += '\n'; break;
+            case 't': out += '\t'; break;
+            case 'r': out += '\r'; break;
+            case 'b': out += '\b'; break;
+            case 'f': out += '\f'; break;
+            case 'u': uLeft = 4; uVal = 0; break;
+            default: out += (char)c;   // \" \\ \/
+          }
+        }
+        else if (c == '\\') esc = true;
         else if (c == '"') done = true;
         else out += (char)c;
         break;
     }
+  }
+  uint8_t uLeft = 0;
+  uint32_t uVal = 0;
+  uint32_t hiSur = 0;   // erste Haelfte eines Surrogat-Paars (Emoji)
+  static int hexVal(uint8_t c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+  }
+  void putCodepoint(uint32_t cp) {
+    if (cp >= 0xD800 && cp <= 0xDBFF) { hiSur = cp; return; }
+    if (cp >= 0xDC00 && cp <= 0xDFFF) {
+      if (!hiSur) return;
+      cp = 0x10000 + ((hiSur - 0xD800) << 10) + (cp - 0xDC00);
+    }
+    hiSur = 0;
+    if (cp < 0x80) out += (char)cp;
+    else if (cp < 0x800) { out += (char)(0xC0 | (cp >> 6)); out += (char)(0x80 | (cp & 0x3F)); }
+    else if (cp < 0x10000) { out += (char)(0xE0 | (cp >> 12)); out += (char)(0x80 | ((cp >> 6) & 0x3F)); out += (char)(0x80 | (cp & 0x3F)); }
+    else { out += (char)(0xF0 | (cp >> 18)); out += (char)(0x80 | ((cp >> 12) & 0x3F)); out += (char)(0x80 | ((cp >> 6) & 0x3F)); out += (char)(0x80 | (cp & 0x3F)); }
   }
 };
 
@@ -451,23 +495,18 @@ bool githubGetContent(const String &url, String &content, int &code) {
   const char *hdrs[] = {"ETag"};
   http.collectHeaders(hdrs, 1);
   code = http.GET();
+  if (code < 0) Serial.printf("HTTP-Fehler %d (%s), WLAN-Status %d, RSSI %d, freier Speicher %u, groesster Block %u\n", code,
+                              http.errorToString(code).c_str(), (int)WiFi.status(), (int)WiFi.RSSI(), (unsigned)ESP.getFreeHeap(),
+                              (unsigned)ESP.getMaxAllocHeap());
   bool ok = false;
   if (code == 200) {
     ContentGrabber g;
     int n = http.writeToStream(&g);   // kuemmert sich auch um Chunked-Encoding
     Serial.printf("Antwort: %d Bytes, Liste: %u Bytes, freier Speicher: %u\n", n, (unsigned)g.out.length(), (unsigned)ESP.getFreeHeap());
     if (g.done) {
-      // JSON-Escapes (\n, \", \u00e4 ...) aufloesen, indem der Wert als JSON-String geparst wird
-      JsonDocument sdoc;
-      String quoted;
-      quoted.reserve(g.out.length() + 2);
-      quoted += '"'; quoted += g.out; quoted += '"';
-      g.out = String();
-      if (!deserializeJson(sdoc, quoted)) {
-        content = sdoc.as<const char *>();
-        etag = http.header("ETag");
-        ok = true;
-      } else Serial.println("Inhalt nicht lesbar");
+      content = std::move(g.out);   // Escapes sind schon aufgeloest, keine Kopie noetig
+      etag = http.header("ETag");
+      ok = true;
     } else Serial.println("Inhalt nicht gefunden");
   }
   http.end();
@@ -517,8 +556,22 @@ bool fetchList() {
     if (code == 404) { gistId = ""; prefs.remove("gist"); }
     return false;
   }
+  // Nur die Felder behalten, die der ESP32 braucht (spart viel Speicher)
+  JsonDocument filter;
+  filter["lists"][0]["id"] = true; filter["lists"][0]["name"] = true; filter["lists"][0]["del"] = true;
+  filter["cats"][0]["id"] = true;  filter["cats"][0]["name"] = true;  filter["cats"][0]["del"] = true;
+  for (const char *f : {"l", "t", "q", "d", "o", "e", "k", "del"}) filter["items"][0][f] = true;
+  filter["msg"]["t"] = true;
+  filter["print"] = true;
   JsonDocument list;
-  if (deserializeJson(list, content)) { setStatus("Liste unlesbar"); return false; }
+  DeserializationError jerr = deserializeJson(list, content, DeserializationOption::Filter(filter));
+  content = String();   // Rohtext sofort freigeben
+  if (jerr) {
+    etag = "";   // sonst kaeme danach nur noch 304 und die Liste bliebe kaputt
+    Serial.printf("Liste unlesbar: %s, freier Speicher %u\n", jerr.c_str(), (unsigned)ESP.getFreeHeap());
+    setStatus("Liste unlesbar");
+    return false;
+  }
 
   lists.clear();
   for (JsonObject l : list["lists"].as<JsonArray>()) {
@@ -998,7 +1051,9 @@ void ensureWifi() {
   setStatus("WLAN ...");
   WiFi.mode(WIFI_STA);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-#if WIFI_TX_LOW
+#if defined(WIFI_TX_POWER)
+  WiFi.setTxPower(WIFI_TX_POWER);       // eigener Wert aus config.h, z. B. WIFI_POWER_15dBm
+#elif WIFI_TX_LOW
   WiFi.setTxPower(WIFI_POWER_8_5dBm);   // C3-Mini-Boards: sonst oft keine stabile Verbindung
 #endif
   for (int i = 0; i < 40 && WiFi.status() != WL_CONNECTED; i++) delay(250);
@@ -1026,11 +1081,14 @@ void otaShow(const String &s) {
 }
 
 void startOta() {
-  if (otaStarted || WiFi.status() != WL_CONNECTED) return;
+  if (!OTA_ENABLE || otaStarted || WiFi.status() != WL_CONNECTED) return;
   ArduinoOTA.setHostname(OTA_HOSTNAME);
+  ArduinoOTA.setTimeout(10000);       // Standard 1 s ist bei knappem WLAN zu kurz (Abbruch "Empfang")
   ArduinoOTA.onStart([]() {
     otaRunning = true;
-    disconnectPrinterFwd();          // Bluetooth freigeben, sonst stockt das Update
+    disconnectPrinterFwd();
+    NimBLEDevice::deinit(true);      // Bluetooth ganz aus: Funk gehoert dem WLAN (Neustart folgt ohnehin)
+    WiFi.setTxPower(WIFI_POWER_19_5dBm);   // fuer die Dauer des Updates volle Sendeleistung
     if (LED_PIN >= 0) ledSet(true);
     otaShow("startet ...");
   });
@@ -1047,6 +1105,8 @@ void startOta() {
     const char *msg = e == OTA_BEGIN_ERROR ? "kein Platz" :
                       e == OTA_CONNECT_ERROR ? "Verbindung" : e == OTA_RECEIVE_ERROR ? "Empfang" : "Abschluss";
     setStatus(String("OTA-Fehler: ") + msg);
+    delay(3000);
+    ESP.restart();                   // Bluetooth und Sendeleistung sauber neu starten
   });
   ArduinoOTA.begin();
   otaStarted = true;
@@ -1057,6 +1117,9 @@ void startOta() {
 void setup() {
   Serial.begin(115200);
   delay(200);
+  WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) {
+    Serial.printf("WLAN getrennt, Grund %d, freier Speicher %u\n", (int)info.wifi_sta_disconnected.reason, (unsigned)ESP.getFreeHeap());
+  }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   initOled();
   if (PRG_PIN >= 0) pinMode(PRG_PIN, INPUT_PULLUP);
   if (EXTERNAL_BUTTON_PIN >= 0) pinMode(EXTERNAL_BUTTON_PIN, INPUT_PULLUP);

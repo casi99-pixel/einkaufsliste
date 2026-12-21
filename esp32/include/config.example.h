@@ -40,8 +40,9 @@
 // Status-LED: GPIO der Onboard-LED (V2: 25, V3: 35), -1 = aus. Ohne diese Zeile gilt die Board-LED.
 // #define LED_PIN 25
 
-// Nur ESP32-C3: reduzierte WLAN-Sendeleistung (1 = an, Standard beim C3). Bei gutem Empfang 0 versuchen.
-// #define WIFI_TX_LOW 1
+// WLAN-Sendeleistung. C3 Standard: 15 dBm. Bricht das WLAN ab, anderen Wert probieren:
+// #define WIFI_TX_POWER WIFI_POWER_19_5dBm   // volle Leistung
+// #define WIFI_TX_LOW 1                      // 8,5 dBm (frueherer C3-Standard)
 // LED schaltet bei LOW (C3 Super Mini: 1)
 // #define LED_ACTIVE_LOW 1
 
