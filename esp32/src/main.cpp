@@ -61,9 +61,13 @@
 #ifndef LED_ACTIVE_LOW
 #define LED_ACTIVE_LOW BOARD_C3    // C3 Super Mini: LED leuchtet bei LOW
 #endif
-// Viele C3-Mini-Boards verbinden sich nur mit reduzierter Sendeleistung zuverlaessig mit dem WLAN
+// WLAN-Sendeleistung: WIFI_TX_POWER (z. B. WIFI_POWER_15dBm) oder WIFI_TX_LOW 1 (= 8,5 dBm).
+// C3 Super Mini: Standard 15 dBm (8,5 dBm war zu schwach, Router verlor das Board, 2026-12-21)
+#if BOARD_C3 && !defined(WIFI_TX_POWER) && !defined(WIFI_TX_LOW)
+#define WIFI_TX_POWER WIFI_POWER_15dBm
+#endif
 #ifndef WIFI_TX_LOW
-#define WIFI_TX_LOW BOARD_C3
+#define WIFI_TX_LOW 0
 #endif
 
 // OTA-Update per WLAN (ohne Passwort, nur im eigenen WLAN erreichbar). 0 = aus
@@ -78,7 +82,7 @@
 #endif
 #endif
 
-static const char *FW_VERSION = "1.13.2-debug";
+static const char *FW_VERSION = "1.13.2";
 
 // ---------- Board-Pins ----------
 #if BOARD_C3
@@ -430,13 +434,50 @@ class ContentGrabber : public Stream {   // HTTPClient::writeToStream erwartet e
         break;
       case 1: if (c == ':') st = 2; else if (!isspace(c)) st = 0; break;
       case 2: if (c == '"') { st = 3; out.reserve(4096); } else if (!isspace(c)) st = 0; break;
-      case 3:
-        if (esc) { esc = false; out += (char)c; }
-        else if (c == '\\') { esc = true; out += (char)c; }
+      case 3:   // Wert lesen und JSON-Escapes direkt aufloesen (spart eine zweite Kopie im Speicher)
+        if (uLeft) {
+          int h = hexVal(c);
+          if (h < 0) { uLeft = 0; break; }
+          uVal = (uVal << 4) | h;
+          if (--uLeft == 0) putCodepoint(uVal);
+        } else if (esc) {
+          esc = false;
+          switch (c) {
+            case 'n': out += '\n'; break;
+            case 't': out += '\t'; break;
+            case 'r': out += '\r'; break;
+            case 'b': out += '\b'; break;
+            case 'f': out += '\f'; break;
+            case 'u': uLeft = 4; uVal = 0; break;
+            default: out += (char)c;   // \" \\ \/
+          }
+        }
+        else if (c == '\\') esc = true;
         else if (c == '"') done = true;
         else out += (char)c;
         break;
     }
+  }
+  uint8_t uLeft = 0;
+  uint32_t uVal = 0;
+  uint32_t hiSur = 0;   // erste Haelfte eines Surrogat-Paars (Emoji)
+  static int hexVal(uint8_t c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+  }
+  void putCodepoint(uint32_t cp) {
+    if (cp >= 0xD800 && cp <= 0xDBFF) { hiSur = cp; return; }
+    if (cp >= 0xDC00 && cp <= 0xDFFF) {
+      if (!hiSur) return;
+      cp = 0x10000 + ((hiSur - 0xD800) << 10) + (cp - 0xDC00);
+    }
+    hiSur = 0;
+    if (cp < 0x80) out += (char)cp;
+    else if (cp < 0x800) { out += (char)(0xC0 | (cp >> 6)); out += (char)(0x80 | (cp & 0x3F)); }
+    else if (cp < 0x10000) { out += (char)(0xE0 | (cp >> 12)); out += (char)(0x80 | ((cp >> 6) & 0x3F)); out += (char)(0x80 | (cp & 0x3F)); }
+    else { out += (char)(0xF0 | (cp >> 18)); out += (char)(0x80 | ((cp >> 12) & 0x3F)); out += (char)(0x80 | ((cp >> 6) & 0x3F)); out += (char)(0x80 | (cp & 0x3F)); }
   }
 };
 
@@ -463,17 +504,9 @@ bool githubGetContent(const String &url, String &content, int &code) {
     int n = http.writeToStream(&g);   // kuemmert sich auch um Chunked-Encoding
     Serial.printf("Antwort: %d Bytes, Liste: %u Bytes, freier Speicher: %u\n", n, (unsigned)g.out.length(), (unsigned)ESP.getFreeHeap());
     if (g.done) {
-      // JSON-Escapes (\n, \", \u00e4 ...) aufloesen, indem der Wert als JSON-String geparst wird
-      JsonDocument sdoc;
-      String quoted;
-      quoted.reserve(g.out.length() + 2);
-      quoted += '"'; quoted += g.out; quoted += '"';
-      g.out = String();
-      if (!deserializeJson(sdoc, quoted)) {
-        content = sdoc.as<const char *>();
-        etag = http.header("ETag");
-        ok = true;
-      } else Serial.println("Inhalt nicht lesbar");
+      content = std::move(g.out);   // Escapes sind schon aufgeloest, keine Kopie noetig
+      etag = http.header("ETag");
+      ok = true;
     } else Serial.println("Inhalt nicht gefunden");
   }
   http.end();
@@ -523,8 +556,21 @@ bool fetchList() {
     if (code == 404) { gistId = ""; prefs.remove("gist"); }
     return false;
   }
+  // Nur die Felder behalten, die der ESP32 braucht (spart viel Speicher)
+  JsonDocument filter;
+  filter["lists"][0]["id"] = true; filter["lists"][0]["name"] = true; filter["lists"][0]["del"] = true;
+  filter["cats"][0]["id"] = true;  filter["cats"][0]["name"] = true;  filter["cats"][0]["del"] = true;
+  for (const char *f : {"l", "t", "q", "d", "o", "e", "k", "del"}) filter["items"][0][f] = true;
+  filter["msg"]["t"] = true;
+  filter["print"] = true;
   JsonDocument list;
-  if (deserializeJson(list, content)) { setStatus("Liste unlesbar"); return false; }
+  DeserializationError jerr = deserializeJson(list, content, DeserializationOption::Filter(filter));
+  content = String();   // Rohtext sofort freigeben
+  if (jerr) {
+    Serial.printf("Liste unlesbar: %s, freier Speicher %u\n", jerr.c_str(), (unsigned)ESP.getFreeHeap());
+    setStatus("Liste unlesbar");
+    return false;
+  }
 
   lists.clear();
   for (JsonObject l : list["lists"].as<JsonArray>()) {

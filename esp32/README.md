@@ -83,4 +83,4 @@ pio device monitor --port /dev/cu.usbmodem*
 
 Klappt der erste Upload nicht: BOOT gedrückt halten, USB-Kabel einstecken, BOOT loslassen. Dann den Upload erneut starten.
 
-Die C3-Mini-Boards haben eine kleine Antenne. Deshalb sendet die Firmware dort mit reduzierter WLAN-Leistung (`WIFI_TX_LOW`). Damit verbinden sich viele dieser Boards erst zuverlässig.
+Die C3-Mini-Boards haben eine kleine Antenne. Die Firmware sendet dort standardmäßig mit 15 dBm (ab 1.13.2; vorher 8,5 dBm, das war zu schwach). Bricht das WLAN trotzdem ab, in `config.h` einen anderen Wert setzen (`WIFI_TX_POWER` bzw. `WIFI_TX_LOW 1`).
