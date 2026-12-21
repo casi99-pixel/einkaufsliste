@@ -18,6 +18,7 @@
 #include <U8g2lib.h>
 #include <Adafruit_GFX.h>
 #include <NimBLEDevice.h>
+#include <ArduinoOTA.h>
 #include <vector>
 #include <algorithm>
 #include <time.h>
@@ -65,7 +66,19 @@
 #define WIFI_TX_LOW BOARD_C3
 #endif
 
-static const char *FW_VERSION = "1.12.0";
+// OTA-Update per WLAN: nur aktiv, wenn OTA_PASSWORD in config.h gesetzt ist
+#ifndef OTA_PASSWORD
+#define OTA_PASSWORD ""
+#endif
+#ifndef OTA_HOSTNAME
+#if BOARD_C3
+#define OTA_HOSTNAME "einkaufsliste-c3"
+#else
+#define OTA_HOSTNAME "einkaufsliste-heltec"
+#endif
+#endif
+
+static const char *FW_VERSION = "1.13.0";
 
 // ---------- Board-Pins ----------
 #if BOARD_C3
@@ -1001,6 +1014,54 @@ void ensureWifi() {
   }
 }
 
+// ---------- OTA (Update per WLAN) ----------
+bool otaStarted = false;
+volatile bool otaRunning = false;
+
+void otaShow(const String &s) {
+  Serial.println(s);
+  if (!oledPtr) return;
+  oled.clearBuffer();
+  oled.setFont(u8g2_font_6x12_tf);
+  oled.drawUTF8(0, 28, "Firmware-Update");
+  oled.drawUTF8(0, 46, s.c_str());
+  oled.sendBuffer();
+}
+
+void startOta() {
+  if (otaStarted || WiFi.status() != WL_CONNECTED) return;
+  if (strlen(OTA_PASSWORD) == 0) {
+    static bool warned = false;
+    if (!warned) { warned = true; Serial.println("OTA aus (OTA_PASSWORD in config.h fehlt)"); }
+    return;
+  }
+  ArduinoOTA.setHostname(OTA_HOSTNAME);
+  ArduinoOTA.setPassword(OTA_PASSWORD);
+  ArduinoOTA.onStart([]() {
+    otaRunning = true;
+    disconnectPrinterFwd();          // Bluetooth freigeben, sonst stockt das Update
+    if (LED_PIN >= 0) ledSet(true);
+    otaShow("startet ...");
+  });
+  ArduinoOTA.onProgress([](unsigned int done, unsigned int total) {
+    static int last = -1;
+    int pct = total ? (int)(done * 100UL / total) : 0;
+    if (pct == last) return;
+    last = pct;
+    if (pct % 5 == 0) otaShow(String(pct) + " %");
+  });
+  ArduinoOTA.onEnd([]() { otaShow("fertig, Neustart"); });
+  ArduinoOTA.onError([](ota_error_t e) {
+    otaRunning = false;
+    const char *msg = e == OTA_AUTH_ERROR ? "Passwort falsch" : e == OTA_BEGIN_ERROR ? "kein Platz" :
+                      e == OTA_CONNECT_ERROR ? "Verbindung" : e == OTA_RECEIVE_ERROR ? "Empfang" : "Abschluss";
+    setStatus(String("OTA-Fehler: ") + msg);
+  });
+  ArduinoOTA.begin();
+  otaStarted = true;
+  Serial.printf("OTA bereit: %s.local (%s)\n", OTA_HOSTNAME, WiFi.localIP().toString().c_str());
+}
+
 // ---------- Setup / Loop ----------
 void setup() {
   Serial.begin(115200);
@@ -1037,6 +1098,9 @@ void setup() {
 
 void loop() {
   ensureWifi();
+  startOta();
+  if (otaStarted) ArduinoOTA.handle();
+  if (otaRunning) { delay(1); return; }   // waehrend des Updates nichts anderes tun
   handleButtons();
 
   if (!printing && (forceFetch || millis() - lastFetch > POLL_SECONDS * 1000UL)) {
