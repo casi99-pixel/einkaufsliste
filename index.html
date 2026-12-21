@@ -234,7 +234,7 @@ aside{position:sticky;top:20px}
 
 <script>
 {
-const VERSION='1.8.0';
+const VERSION='1.9.0';
 document.getElementById('ver').textContent='v'+VERSION;
 const W=384, U=h=>'0000'+h+'-0000-1000-8000-00805f9b34fb', SVC_ADV=U('af30'), SVC=U('ae30'), CH_W=U('ae01'), CH_N=U('ae02');
 const $=id=>document.getElementById(id);
@@ -683,12 +683,18 @@ async function gh(path,opt={}){
   return r.json();
 }
 function syncState(kind,txt){$('espPrint').hidden=!(token&&gistId);updatePrintBtn();$('sdot').className='dot'+(kind==='ok'?' on':kind==='warn'?' warn':'');$('syncTxt').textContent=txt}
+const DEL_KEEP_MS=10*60e3, KEY_SEEN='einkaufsliste.seen';
+// IDs, die beim letzten erfolgreichen Abgleich im Gist standen. Fehlt so ein Eintrag jetzt im Gist,
+// wurde er auf einem anderen Geraet endgueltig geloescht -> hier auch entfernen statt wieder hochzuladen.
+function loadSeen(){try{const o=JSON.parse(ls.get(KEY_SEEN));if(o)return {i:new Set(o.i),l:new Set(o.l),c:new Set(o.c)}}catch(e){}return null}
+function saveSeen(i,l,c){ls.set(KEY_SEEN,JSON.stringify({i:i.map(x=>x.id),l:l.map(x=>x.id),c:c.map(x=>x.id)}))}
+const prune=(local,remote,seen)=>{if(!seen)return local;const r=new Set(remote.map(x=>x.id));return local.filter(x=>r.has(x.id)||!seen.has(x.id))};
 function merge(a,b){
   const m=new Map();
   // bei gleichem Zeitstempel entscheidet der Inhalt, damit alle Geraete dasselbe Ergebnis bekommen
   const key=x=>JSON.stringify(Object.keys(x).sort().map(k=>[k,x[k]]));
   for(const i of [...a,...b]){const o=m.get(i.id);if(!o||i.u>o.u||(i.u===o.u&&key(i)>key(o)))m.set(i.id,i)}
-  const cut=now()-30*864e5; // Geloeschte nach 30 Tagen vergessen
+  const cut=now()-DEL_KEEP_MS; // Geloeschte nach 10 Minuten endgueltig entfernen (so lange geht "Rueckgaengig")
   return [...m.values()].filter(i=>!(i.del&&i.u<cut)).sort((x,y)=>x.id<y.id?-1:1);
 }
 async function findOrCreateGist(){
@@ -721,6 +727,8 @@ async function sync(){
     const msgChanged=(r.msg?.u||0)!==msg.u;   // lokal neuer -> hochladen
     // unveraenderte Beispielartikel nicht in eine bestehende Liste mischen
     if(remote.length) items=items.filter(i=>!(i.s&&i.u===1));
+    const seen=loadSeen();
+    if(seen){items=prune(items,remote,seen.i);lists=prune(lists,r.lists,seen.l);cats=prune(cats,r.cats,seen.c)}
     const remoteStr=JSON.stringify(merge(remote,[]));   // vor fixOrder festhalten, damit neue Reihenfolgen hochgeladen werden
     const merged=merge(items,remote), mergedL=merge(lists,r.lists), mergedC=merge(cats,r.cats);
     items=merged;fixOrder();
@@ -736,7 +744,8 @@ async function sync(){
       dirty=false;
       await gh('/gists/'+gistId,{method:'PATCH',body:JSON.stringify({files:{[GIST_FILE]:{content:JSON.stringify({v:2,lists,items,cats,msg,...(printJob?{print:printJob}:{})})}}})});
       if(jobPending){jobPending=false;status('Druckauftrag an den ESP32 gesendet. Er druckt in den nächsten Sekunden.')}
-    }
+      saveSeen(items,lists,cats);   // genau dieser Stand liegt jetzt im Gist
+    } else saveSeen(remote,r.lists,r.cats);   // nichts hochgeladen: im Gist steht der gelesene Stand
     syncState('ok','Synchron · '+new Date().toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'}));
   }catch(e){syncState('warn','Sync-Fehler');status('Sync: '+e.message,true)}
   syncing=false;
