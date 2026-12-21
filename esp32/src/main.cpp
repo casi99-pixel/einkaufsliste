@@ -66,7 +66,10 @@
 #define WIFI_TX_LOW BOARD_C3
 #endif
 
-// OTA-Update per WLAN (ohne Passwort, nur im eigenen WLAN erreichbar)
+// OTA-Update per WLAN (ohne Passwort, nur im eigenen WLAN erreichbar). 0 = aus
+#ifndef OTA_ENABLE
+#define OTA_ENABLE 1
+#endif
 #ifndef OTA_HOSTNAME
 #if BOARD_C3
 #define OTA_HOSTNAME "einkaufsliste-c3"
@@ -75,7 +78,7 @@
 #endif
 #endif
 
-static const char *FW_VERSION = "1.13.1";
+static const char *FW_VERSION = "1.13.2-debug";
 
 // ---------- Board-Pins ----------
 #if BOARD_C3
@@ -451,6 +454,9 @@ bool githubGetContent(const String &url, String &content, int &code) {
   const char *hdrs[] = {"ETag"};
   http.collectHeaders(hdrs, 1);
   code = http.GET();
+  if (code < 0) Serial.printf("HTTP-Fehler %d (%s), WLAN-Status %d, RSSI %d, freier Speicher %u, groesster Block %u\n", code,
+                              http.errorToString(code).c_str(), (int)WiFi.status(), (int)WiFi.RSSI(), (unsigned)ESP.getFreeHeap(),
+                              (unsigned)ESP.getMaxAllocHeap());
   bool ok = false;
   if (code == 200) {
     ContentGrabber g;
@@ -1026,7 +1032,7 @@ void otaShow(const String &s) {
 }
 
 void startOta() {
-  if (otaStarted || WiFi.status() != WL_CONNECTED) return;
+  if (!OTA_ENABLE || otaStarted || WiFi.status() != WL_CONNECTED) return;
   ArduinoOTA.setHostname(OTA_HOSTNAME);
   ArduinoOTA.onStart([]() {
     otaRunning = true;
@@ -1057,6 +1063,9 @@ void startOta() {
 void setup() {
   Serial.begin(115200);
   delay(200);
+  WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) {
+    Serial.printf("WLAN getrennt, Grund %d, freier Speicher %u\n", (int)info.wifi_sta_disconnected.reason, (unsigned)ESP.getFreeHeap());
+  }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   initOled();
   if (PRG_PIN >= 0) pinMode(PRG_PIN, INPUT_PULLUP);
   if (EXTERNAL_BUTTON_PIN >= 0) pinMode(EXTERNAL_BUTTON_PIN, INPUT_PULLUP);
