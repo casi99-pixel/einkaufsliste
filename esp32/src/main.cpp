@@ -66,10 +66,7 @@
 #define WIFI_TX_LOW BOARD_C3
 #endif
 
-// OTA-Update per WLAN: nur aktiv, wenn OTA_PASSWORD in config.h gesetzt ist
-#ifndef OTA_PASSWORD
-#define OTA_PASSWORD ""
-#endif
+// OTA-Update per WLAN (ohne Passwort, nur im eigenen WLAN erreichbar)
 #ifndef OTA_HOSTNAME
 #if BOARD_C3
 #define OTA_HOSTNAME "einkaufsliste-c3"
@@ -1030,13 +1027,7 @@ void otaShow(const String &s) {
 
 void startOta() {
   if (otaStarted || WiFi.status() != WL_CONNECTED) return;
-  if (strlen(OTA_PASSWORD) == 0) {
-    static bool warned = false;
-    if (!warned) { warned = true; Serial.println("OTA aus (OTA_PASSWORD in config.h fehlt)"); }
-    return;
-  }
   ArduinoOTA.setHostname(OTA_HOSTNAME);
-  ArduinoOTA.setPassword(OTA_PASSWORD);
   ArduinoOTA.onStart([]() {
     otaRunning = true;
     disconnectPrinterFwd();          // Bluetooth freigeben, sonst stockt das Update
@@ -1053,7 +1044,7 @@ void startOta() {
   ArduinoOTA.onEnd([]() { otaShow("fertig, Neustart"); });
   ArduinoOTA.onError([](ota_error_t e) {
     otaRunning = false;
-    const char *msg = e == OTA_AUTH_ERROR ? "Passwort falsch" : e == OTA_BEGIN_ERROR ? "kein Platz" :
+    const char *msg = e == OTA_BEGIN_ERROR ? "kein Platz" :
                       e == OTA_CONNECT_ERROR ? "Verbindung" : e == OTA_RECEIVE_ERROR ? "Empfang" : "Abschluss";
     setStatus(String("OTA-Fehler: ") + msg);
   });

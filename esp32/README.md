@@ -26,9 +26,10 @@ Mit der Arduino IDE: `src/main.cpp` als Sketch verwenden und diese Bibliotheken 
 
 ## Update per WLAN (OTA, ab 1.13.0)
 
-1. In `include/config.h` ein Passwort eintragen (ohne Leerzeichen und Anführungszeichen): `#define OTA_PASSWORD "..."`. Ohne Passwort bleibt OTA aus.
-2. **Einmalig per USB flashen** (`ESP32 flashen.command` bzw. `ESP32-C3 flashen.command`). Dabei kommt die neue Partitionstabelle `min_spiffs.csv` mit zwei App-Bereichen drauf. Gespeicherte Einstellungen bleiben erhalten.
-3. Danach per Doppelklick auf **`ESP32 per WLAN.command`** (Heltec V2, `einkaufsliste-heltec.local`) bzw. **`ESP32-C3 per WLAN.command`** (`einkaufsliste-c3.local`).
+OTA läuft ohne Passwort. Jedes Gerät im eigenen WLAN kann also neue Firmware aufspielen.
+
+1. **Einmalig per USB flashen** (`ESP32 flashen.command` bzw. `ESP32-C3 flashen.command`). Dabei kommt die neue Partitionstabelle `min_spiffs.csv` mit zwei App-Bereichen drauf. Gespeicherte Einstellungen bleiben erhalten.
+2. Danach per Doppelklick auf **`ESP32 per WLAN.command`** (Heltec V2, `einkaufsliste-heltec.local`) bzw. **`ESP32-C3 per WLAN.command`** (`einkaufsliste-c3.local`).
 
 Während des Updates zeigt das OLED „Firmware-Update xx %“, die LED leuchtet, und eine Bluetooth-Verbindung zum Drucker wird getrennt. Findet der Mac das Board nicht über den Namen, geht es auch per IP (steht beim Start im Display und im seriellen Monitor): `pio run -e heltec_v2_ota -t upload --upload-port 192.168.x.y`.
 
