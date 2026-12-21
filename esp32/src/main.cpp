@@ -1004,7 +1004,9 @@ void ensureWifi() {
   setStatus("WLAN ...");
   WiFi.mode(WIFI_STA);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-#if WIFI_TX_LOW
+#if defined(WIFI_TX_POWER)
+  WiFi.setTxPower(WIFI_TX_POWER);       // eigener Wert aus config.h, z. B. WIFI_POWER_15dBm
+#elif WIFI_TX_LOW
   WiFi.setTxPower(WIFI_POWER_8_5dBm);   // C3-Mini-Boards: sonst oft keine stabile Verbindung
 #endif
   for (int i = 0; i < 40 && WiFi.status() != WL_CONNECTED; i++) delay(250);
