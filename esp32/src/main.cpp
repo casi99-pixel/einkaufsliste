@@ -75,7 +75,7 @@
 #endif
 #endif
 
-static const char *FW_VERSION = "1.13.0";
+static const char *FW_VERSION = "1.13.1";
 
 // ---------- Board-Pins ----------
 #if BOARD_C3
@@ -323,8 +323,8 @@ void drawDisplay() {
       int idx = page * perPage + k;
       if (idx >= (int)open.size()) break;
       String line = fmtQty(*open[idx]) + " " + open[idx]->t;   // "500 g Mehl"
-      String k = catOf(*open[idx]);
-      if (k.length()) line = utf8Prefix(catName(k), 2) + " " + line;   // "Ju 500 g Mehl"
+      String cat = catOf(*open[idx]);
+      if (cat.length()) line = utf8Prefix(catName(cat), 2) + " " + line;   // "Ju 500 g Mehl"
       // auf Displaybreite kuerzen (UTF-8-sicher ueber Pixelbreite)
       while (oled.getUTF8Width(line.c_str()) > 126 && line.length() > 3) {
         line.remove(line.length() - 1);
