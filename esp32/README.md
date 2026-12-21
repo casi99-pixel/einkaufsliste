@@ -24,6 +24,15 @@ Aufträge, die älter als 2 Minuten sind, werden ignoriert. So druckt der ESP32 
 
 Mit der Arduino IDE: `src/main.cpp` als Sketch verwenden und diese Bibliotheken installieren: NimBLE-Arduino (2.x), U8g2, ArduinoJson (7.x), Adafruit GFX. Board „Heltec WiFi Kit 32 (V3)“ bzw. „(V2)“ wählen und `config.h` neben den Sketch legen.
 
+## Update per WLAN (OTA, ab 1.13.0)
+
+OTA läuft ohne Passwort. Jedes Gerät im eigenen WLAN kann also neue Firmware aufspielen.
+
+1. **Einmalig per USB flashen** (`ESP32 flashen.command` bzw. `ESP32-C3 flashen.command`). Dabei kommt die neue Partitionstabelle `min_spiffs.csv` mit zwei App-Bereichen drauf. Gespeicherte Einstellungen bleiben erhalten.
+2. Danach per Doppelklick auf **`ESP32 per WLAN.command`** (Heltec V2, `einkaufsliste-heltec.local`) bzw. **`ESP32-C3 per WLAN.command`** (`einkaufsliste-c3.local`).
+
+Während des Updates zeigt das OLED „Firmware-Update xx %“, die LED leuchtet, und eine Bluetooth-Verbindung zum Drucker wird getrennt. Findet der Mac das Board nicht über den Namen, geht es auch per IP (steht beim Start im Display und im seriellen Monitor): `pio run -e heltec_v2_ota -t upload --upload-port 192.168.x.y`.
+
 ## Status-LED (weiße Onboard-LED)
 
 | LED | Bedeutung |

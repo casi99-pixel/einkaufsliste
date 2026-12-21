@@ -12,6 +12,9 @@
 // Optional: ID des Gists. Leer lassen = automatisch per Beschreibung suchen.
 #define GIST_ID       ""
 
+// Firmware-Update per WLAN (OTA, ohne Passwort): optional eigener Netzwerkname (Standard: einkaufsliste-heltec bzw. einkaufsliste-c3)
+// #define OTA_HOSTNAME "einkaufsliste-heltec"
+
 // Name des Druckers (Bluetooth)
 #define PRINTER_NAME  "X5"
 
