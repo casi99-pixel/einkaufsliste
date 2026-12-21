@@ -82,7 +82,7 @@
 #endif
 #endif
 
-static const char *FW_VERSION = "1.13.3";
+static const char *FW_VERSION = "1.13.4";
 
 // ---------- Board-Pins ----------
 #if BOARD_C3
@@ -567,6 +567,7 @@ bool fetchList() {
   DeserializationError jerr = deserializeJson(list, content, DeserializationOption::Filter(filter));
   content = String();   // Rohtext sofort freigeben
   if (jerr) {
+    etag = "";   // sonst kaeme danach nur noch 304 und die Liste bliebe kaputt
     Serial.printf("Liste unlesbar: %s, freier Speicher %u\n", jerr.c_str(), (unsigned)ESP.getFreeHeap());
     setStatus("Liste unlesbar");
     return false;
