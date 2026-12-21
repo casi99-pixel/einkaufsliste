@@ -82,7 +82,7 @@
 #endif
 #endif
 
-static const char *FW_VERSION = "1.13.2";
+static const char *FW_VERSION = "1.13.3";
 
 // ---------- Board-Pins ----------
 #if BOARD_C3
