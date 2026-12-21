@@ -43,3 +43,7 @@ Jeder Eintrag hat links einen Griff (≡). Daran ziehst du ihn mit Maus oder Fin
 ## ESP32-Drucker (Heltec WiFi Kit 32)
 
 Im Ordner [`esp32/`](esp32/) liegt eine Firmware, mit der ein Heltec WiFi Kit 32 die Liste anzeigt und druckt: per Taste am Gerät oder per Button „Auf ESP32-Drucker drucken“ in der Web-App.
+
+## Liste per WhatsApp (Proxmox)
+
+Im Ordner [`whatsapp-bot/`](whatsapp-bot/) liegt ein Dienst für einen LXC-Container, der die offenen Artikel einer Liste nach Zeitplan (Standard Mo–Fr 7:00, Sa 9:00) automatisch per WhatsApp verschickt. Selbst gehostet, ohne externen Dienst. Inoffiziell über WhatsApp Web, daher am besten mit einer Zweitnummer.
