@@ -1,0 +1,14 @@
+{"v":2,
+ "lists":[{"id":"main","name":"Einkaufsliste","u":1,"del":false},{"id":"l2","name":"Drogerie","u":2,"del":false},{"id":"l3","name":"Alt","u":3,"del":true}],
+ "cats":[{"id":"c1","name":"Jutta","u":1,"del":false},{"id":"c2","name":"Markt","u":1,"del":false},{"id":"c0","name":"Weg","u":1,"del":true}],
+ "items":[
+  {"id":"a","l":"main","t":"Milch","q":2,"e":"Stk","d":false,"u":1,"del":false,"o":1000},
+  {"id":"b","l":"main","t":"Brot","q":1,"e":"Stk","d":false,"u":1,"del":false,"o":2000,"k":"c2"},
+  {"id":"c","l":"main","t":"Äpfel","q":1.5,"e":"kg","d":false,"u":1,"del":false,"o":3000,"k":"c1"},
+  {"id":"d","l":"main","t":"Butter","q":1,"e":"Stk","d":true,"u":1,"del":false,"o":4000,"k":"c1"},
+  {"id":"e","l":"main","t":"Käse","q":1,"e":"Stk","d":false,"u":1,"del":true,"o":5000},
+  {"id":"f","l":"main","t":"Kaffee","q":500,"e":"g","d":false,"u":1,"del":false,"o":500,"k":"c1"},
+  {"id":"g","l":"main","t":"Salz","q":1,"e":"Pck","d":false,"u":1,"del":false,"o":6000,"k":"c0"},
+  {"id":"h","l":"l2","t":"Zahnpasta","q":1,"e":"Stk","d":false,"u":1,"del":false,"o":1000}
+ ],
+ "msg":{"t":"Bitte auch Blumen","u":5}}
