@@ -235,7 +235,7 @@ aside{position:sticky;top:20px}
 
 <script>
 {
-const VERSION='1.10.0';
+const VERSION='1.11.0';
 document.getElementById('ver').textContent='v'+VERSION;
 const W=384, U=h=>'0000'+h+'-0000-1000-8000-00805f9b34fb', SVC_ADV=U('af30'), SVC=U('ae30'), CH_W=U('ae01'), CH_N=U('ae02');
 const $=id=>document.getElementById(id);
@@ -313,7 +313,7 @@ function placeAt(id,seq){
   const o=prev&&next?(prev.o+next.o)/2:prev?prev.o+1000:next?next.o-1000:1000;
   const kChanged=k!==null&&k!==catOf(it);
   if(o===it.o&&!kChanged)return;
-  if(kChanged){if(k)it.k=k;else delete it.k}
+  if(kChanged){it.k=k}
   it.o=o;it.u=now();commit();
 }
 const seqOf=()=>[...$('list').children].map(x=>x.dataset.id?{id:x.dataset.id}:x.dataset.h!=null?{h:x.dataset.h}:null).filter(Boolean);
@@ -372,7 +372,7 @@ $('qOk').onclick=()=>{
   if(!(q>0)){$('qMsg').textContent='Bitte eine Menge größer als 0 eingeben.';return}
   const k=$('kEdit').value;
   if(it&&(it.t!==t||it.q!==q||(it.e||'Stk')!==$('uEdit').value||catOf(it)!==k)){
-    if(catOf(it)!==k){if(k)it.k=k;else delete it.k;const g=live().filter(x=>x!==it&&catOf(x)===k);it.o=(g.length?g[g.length-1].o:0)+1000}   // ans Ende der neuen Gruppe
+    if(catOf(it)!==k){it.k=k;const g=live().filter(x=>x!==it&&catOf(x)===k);it.o=(g.length?g[g.length-1].o:0)+1000}   // ans Ende der neuen Gruppe
     it.t=t;it.q=q;it.e=$('uEdit').value;it.u=now();commit()}
   $('qdlg').close();
 };
@@ -684,19 +684,29 @@ async function gh(path,opt={}){
   return r.json();
 }
 function syncState(kind,txt){$('espPrint').hidden=!(token&&gistId);updatePrintBtn();$('sdot').className='dot'+(kind==='ok'?' on':kind==='warn'?' warn':'');$('syncTxt').textContent=txt}
-const DEL_KEEP_MS=10*60e3, KEY_SEEN='einkaufsliste.seen';
-// IDs, die beim letzten erfolgreichen Abgleich im Gist standen. Fehlt so ein Eintrag jetzt im Gist,
-// wurde er auf einem anderen Geraet endgueltig geloescht -> hier auch entfernen statt wieder hochzuladen.
-function loadSeen(){try{const o=JSON.parse(ls.get(KEY_SEEN));if(o)return {i:new Set(o.i),l:new Set(o.l),c:new Set(o.c)}}catch(e){}return null}
-function saveSeen(i,l,c){ls.set(KEY_SEEN,JSON.stringify({i:i.map(x=>x.id),l:l.map(x=>x.id),c:c.map(x=>x.id)}))}
-const prune=(local,remote,seen)=>{if(!seen)return local;const r=new Set(remote.map(x=>x.id));return local.filter(x=>r.has(x.id)||!seen.has(x.id))};
+const DEL_KEEP_MS=10*60e3, GONE_KEEP_MS=90*864e5, KEY_SEEN='einkaufsliste.seen', KEY_GONE='einkaufsliste.gone';
+// Geloescht wird nur, was ausdruecklich geloescht wurde. Fehlt etwas bloss im Gist (altes Geraet, gleichzeitiges Speichern),
+// bleibt es hier erhalten und wird wieder hochgeladen. gone = {ID: Loeschzeit} verhindert 90 Tage lang, dass Geraete mit
+// altem Stand Geloeschtes zurueckbringen. Liegt in einer eigenen Gist-Datei: aeltere Versionen ueberschreiben sie nicht,
+// und der ESP32 liest nur die erste Datei (der Name muss alphabetisch hinter GIST_FILE liegen).
+const GONE_FILE='einkaufsliste.schutz.json';
+let gone={};
+try{gone=JSON.parse(ls.get(KEY_GONE))||{}}catch(e){}
+const canon=x=>JSON.stringify(Object.keys(x).sort().map(k=>[k,x[k]]));
+const canonAll=l=>l.map(canon).join('\n');
+function trimGone(g){const cut=now()-GONE_KEEP_MS;return Object.fromEntries(Object.entries(g).filter(([,u])=>u>=cut))}
+function noteGone(...ls){for(const x of ls.flat())if(x.del&&!(gone[x.id]>=x.u))gone[x.id]=x.u}
 function merge(a,b){
   const m=new Map();
   // bei gleichem Zeitstempel entscheidet der Inhalt, damit alle Geraete dasselbe Ergebnis bekommen
-  const key=x=>JSON.stringify(Object.keys(x).sort().map(k=>[k,x[k]]));
-  for(const i of [...a,...b]){const o=m.get(i.id);if(!o||i.u>o.u||(i.u===o.u&&key(i)>key(o)))m.set(i.id,i)}
+  for(const i of [...a,...b]){
+    const o=m.get(i.id);if(!o){m.set(i.id,i);continue}
+    const [w,l]=i.u>o.u||(i.u===o.u&&canon(i)>canon(o))?[i,o]:[o,i];
+    // Versionen vor 1.8.0 verwerfen die Kategorie k: fehlt sie ganz, vom anderen Stand uebernehmen ('' = bewusst ohne)
+    m.set(i.id,w.k===undefined&&l.k!==undefined?{...w,k:l.k}:w);
+  }
   const cut=now()-DEL_KEEP_MS; // Geloeschte nach 10 Minuten endgueltig entfernen (so lange geht "Rueckgaengig")
-  return [...m.values()].filter(i=>!(i.del&&i.u<cut)).sort((x,y)=>x.id<y.id?-1:1);
+  return [...m.values()].filter(i=>i.del?i.u>=cut:!(gone[i.id]>=i.u)).sort((x,y)=>x.id<y.id?-1:1);
 }
 async function findOrCreateGist(){
   for(let page=1;page<=5;page++){
@@ -710,10 +720,14 @@ async function findOrCreateGist(){
 }
 async function readRemote(){
   const g=await gh('/gists/'+gistId);
-  const f=g.files[GIST_FILE];
-  let c=f?.content||'{}';
-  if(f?.truncated) c=await (await fetch(f.raw_url,{cache:'no-store'})).text();
-  try{const o=JSON.parse(c);return {lists:o.lists||[],cats:o.cats||[],items:(o.items||[]).map(i=>({...i,id:String(i.id),l:i.l||'main'})),print:o.print||null,msg:o.msg||null}}catch(e){return {lists:[],cats:[],items:[],print:null,msg:null}}
+  const f=g.files?.[GIST_FILE];
+  let c=f?.content;
+  if(f?.truncated){const r=await fetch(f.raw_url,{cache:'no-store'});if(!r.ok)throw new Error('GitHub-Fehler '+r.status);c=await r.text()}
+  // leere oder kaputte Antwort: abbrechen, nie als "alles geloescht" deuten
+  let o=null;try{o=JSON.parse(c)}catch(e){}
+  if(!o||!Array.isArray(o.items))throw new Error('Gist nicht lesbar, es wurde nichts geändert');
+  let rg={};try{rg=JSON.parse(g.files[GONE_FILE].content).g||{}}catch(e){}
+  return {lists:o.lists||[],cats:o.cats||[],items:o.items.map(i=>({...i,id:String(i.id),l:i.l||'main'})),print:o.print||null,msg:o.msg||null,gone:rg};
 }
 async function sync(){
   if(!token||!gistId||syncing) return;
@@ -728,13 +742,25 @@ async function sync(){
     const msgChanged=(r.msg?.u||0)!==msg.u;   // lokal neuer -> hochladen
     // unveraenderte Beispielartikel nicht in eine bestehende Liste mischen
     if(remote.length) items=items.filter(i=>!(i.s&&i.u===1));
-    const seen=loadSeen();
-    if(seen){items=prune(items,remote,seen.i);lists=prune(lists,r.lists,seen.l);cats=prune(cats,r.cats,seen.c)}
-    const remoteStr=JSON.stringify(merge(remote,[]));   // vor fixOrder festhalten, damit neue Reihenfolgen hochgeladen werden
+    // einmalig beim Umstieg von 1.9/1.10: dort Geloeschtes ohne Loeschvermerk nicht wieder hochladen (Kategorien ausgenommen)
+    let seen=null;try{seen=JSON.parse(ls.get(KEY_SEEN))}catch(e){}
+    if(seen&&remote.length&&r.lists.length){
+      const old=(l,rem,ids)=>{const h=new Set(rem.map(x=>x.id)),s=new Set(ids);return l.filter(x=>h.has(x.id)||!s.has(x.id))};
+      items=old(items,remote,seen.i);lists=old(lists,r.lists,seen.l);
+    }
+    ls.set(KEY_SEEN,null);
+    const remoteGone=trimGone(r.gone);
+    for(const [id,u] of Object.entries(remoteGone))if(!(gone[id]>=u))gone[id]=u;
+    noteGone(items,lists,cats,remote,r.lists,r.cats);
+    gone=trimGone(gone);ls.set(KEY_GONE,JSON.stringify(gone));
+    const goneChanged=canon(gone)!==canon(remoteGone);
+    const asStr=l=>canonAll([...l].sort((x,y)=>x.id<y.id?-1:1));
+    const remoteStr=[remote,r.lists,r.cats].map(asStr).join('\n\n');   // vor fixOrder festhalten, damit neue Reihenfolgen hochgeladen werden
     const merged=merge(items,remote), mergedL=merge(lists,r.lists), mergedC=merge(cats,r.cats);
+    if(!mergedL.some(l=>!l.del))mergedL.push({id:'main',name:'Einkaufsliste',u:now(),del:false});
     items=merged;fixOrder();
     let msgChangedSkip=false;
-    let changed=JSON.stringify(merged)!==remoteStr||JSON.stringify(mergedL)!==JSON.stringify(merge(r.lists,[]))||JSON.stringify(mergedC)!==JSON.stringify(merge(r.cats,[]));
+    let changed=goneChanged||[merged,mergedL,mergedC].map(asStr).join('\n\n')!==remoteStr;
     items=merged;lists=mergedL;cats=mergedC;save();render();
     // Schutz vor Endlos-Schleifen: automatische Uploads (ohne eigene Aenderung) hoechstens 3 pro Minute
     const auto=!dirty&&!jobPending;
@@ -743,10 +769,11 @@ async function sync(){
     if((changed||dirty||msgChanged)&&!msgChangedSkip){
       if(auto)autoWrites.push(now());
       dirty=false;
-      await gh('/gists/'+gistId,{method:'PATCH',body:JSON.stringify({files:{[GIST_FILE]:{content:JSON.stringify({v:2,lists,items,cats,msg,...(printJob?{print:printJob}:{})})}}})});
+      await gh('/gists/'+gistId,{method:'PATCH',body:JSON.stringify({files:{[GIST_FILE]:{content:JSON.stringify({v:2,lists,items,cats,msg,...(printJob?{print:printJob}:{})})},
+        ...(goneChanged?{[GONE_FILE]:{content:JSON.stringify({v:1,g:gone})}}:{})}})});
       if(jobPending){jobPending=false;status('Druckauftrag an den ESP32 gesendet. Er druckt in den nächsten Sekunden.')}
-      saveSeen(items,lists,cats);   // genau dieser Stand liegt jetzt im Gist
-    } else saveSeen(remote,r.lists,r.cats);   // nichts hochgeladen: im Gist steht der gelesene Stand
+    }
+    if(dirty){clearTimeout(pushTimer);pushTimer=setTimeout(sync,700)}   // waehrend des Uploads geaendert: gleich nachschieben
     syncState('ok','Synchron · '+new Date().toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'}));
   }catch(e){syncState('warn','Sync-Fehler');status('Sync: '+e.message,true)}
   syncing=false;
@@ -792,6 +819,26 @@ setInterval(()=>{if(document.visibilityState==='visible')sync()},20000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')sync()});
 window.addEventListener('focus',sync);
 if(token&&gistId){syncState('warn','Verbinde …');sync()}
+
+/* ---------- Neue Version: Seite selbst neu laden ---------- */
+// Lang offene Tabs mit alter Version haben schon Daten ueberschrieben. Nur neu laden, wenn gerade nichts in Arbeit ist.
+let lastVerCheck=now(), lastInput=0;
+for(const t of ['pointerdown','keydown','input'])document.addEventListener(t,()=>{lastInput=now()},true);
+const newer=(a,b)=>{const x=a.split('.').map(Number),y=b.split('.').map(Number);for(let i=0;i<3;i++)if(x[i]!==y[i])return x[i]>y[i];return false};
+const idle=()=>!busy&&!syncing&&!dirty&&!jobPending&&!(undoStack&&undoStack.some(id=>byId(id)))&&!drag&&now()-lastInput>60e3&&!(dev&&dev.gatt?.connected)&&!document.querySelector('dialog[open]')&&!$('item').value;
+async function checkVersion(){
+  if(document.visibilityState!=='visible'||now()-lastVerCheck<10*60e3||!idle())return;
+  lastVerCheck=now();
+  try{
+    const r=await fetch(location.pathname+'?v='+now(),{cache:'no-store'});if(!r.ok)return;
+    const v=(await r.text()).match(/const VERSION='(\d+\.\d+\.\d+)'/)?.[1];
+    if(!v||!newer(v,VERSION)||!idle()||sessionStorage.getItem('einkaufsliste.reload')===v)return;
+    sessionStorage.setItem('einkaufsliste.reload',v);   // je Version nur ein Versuch, sonst droht eine Schleife
+    location.reload();
+  }catch(e){}
+}
+setInterval(checkVersion,60000);
+document.addEventListener('visibilitychange',()=>setTimeout(checkVersion,5000));   // erst den Abgleich fertig werden lassen
 
 document.fonts?.ready.then(()=>drawReceipt());
 render();

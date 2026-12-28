@@ -34,6 +34,8 @@ Jeder Eintrag hat links einen Griff (≡). Daran ziehst du ihn mit Maus oder Fin
 
 Über „Sync einrichten“ wird die Liste in einem nicht öffentlichen GitHub-Gist gespeichert. Dafür braucht jedes Gerät einen Fine-grained Token, der nur die Berechtigung **Gists: Read and write** hat. Der Token bleibt im Browser des jeweiligen Geräts und wird nur an api.github.com gesendet.
 
+Gelöschtes verschwindet sofort aus der Ansicht und nach 10 Minuten aus der Liste. Nur seine ID bleibt 90 Tage in der zweiten Gist-Datei `einkaufsliste.schutz.json`, damit ein Gerät mit altem Stand es nicht zurückbringt. Fehlt etwas im Gist, ohne gelöscht worden zu sein, laden die Geräte es wieder hoch. Ab Version 1.11.0 lädt sich die offene Seite bei einer neuen Version selbst neu.
+
 ## Technik
 
 - Eine einzelne `index.html`, ohne Build-Schritt und ohne Server.
